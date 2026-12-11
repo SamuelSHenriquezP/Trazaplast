@@ -1,0 +1,150 @@
+rules_version = '2';
+
+// Reglas de seguridad Firestore — Trazaplastic (SPEC Sección 19).
+// Principio de mínimo privilegio basado en roles; jamás reglas abiertas globales.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return isSignedIn()
+        ? (request.auth.token.role != null
+            ? request.auth.token.role
+            : get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role)
+        : null;
+    }
+
+    function hasRole(roles) {
+      return isSignedIn() && userRole() in roles;
+    }
+
+    // Perfil de usuario: dueño puede crear su perfil inicial o actualizar datos sin escalar rol
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || hasRole(['ADMINISTRADOR']));
+      allow create: if isSignedIn() && request.auth.uid == userId
+        && request.resource.data.role in ['CIUDADANO', 'RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR'];
+      allow update: if isSignedIn() && request.auth.uid == userId
+        && !('role' in request.resource.data.diff(resource.data).affectedKeys());
+      allow delete: if false;
+    }
+
+    // Organizaciones: lectura a autenticados, escritura solo admin
+    match /organizations/{orgId} {
+      allow read: if isSignedIn();
+      allow write: if hasRole(['ADMINISTRADOR']);
+    }
+
+    // Reportes ciudadanos
+    match /reports/{reportId} {
+      allow read: if isSignedIn();
+      allow create: if hasRole(['CIUDADANO', 'RECUPERADOR', 'GESTOR', 'ADMINISTRADOR'])
+        && request.resource.data.reportedByUid == request.auth.uid;
+      allow update: if hasRole(['GESTOR', 'ADMINISTRADOR']);
+      allow delete: if hasRole(['ADMINISTRADOR']);
+    }
+
+    // Inspecciones TRAZAPLAST Vision (escritura base solo desde backend Admin SDK; revisión humana por ADMIN)
+    match /inspections/{inspectionId} {
+      allow read: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
+      allow create: if false;
+      allow update: if hasRole(['ADMINISTRADOR'])
+        && request.resource.data.originalOutput == resource.data.originalOutput;
+      allow delete: if false;
+    }
+
+    // Operaciones de recuperación
+    match /recoveryOperations/{opId} {
+      allow read: if isSignedIn();
+      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
+      allow update: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
+      allow delete: if hasRole(['ADMINISTRADOR']);
+    }
+
+    // Lotes y subcolecciones inmutables de trazabilidad
+    match /lots/{lotId} {
+      allow read: if isSignedIn();
+      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
+      allow update: if hasRole(['GESTOR', 'ADMINISTRADOR'])
+        || (hasRole(['RECUPERADOR']) && resource.data.ownerUid == request.auth.uid
+            && !('verifiedWeightKg' in request.resource.data.diff(resource.data).affectedKeys())
+            && !('verifiedMaterial' in request.resource.data.diff(resource.data).affectedKeys()));
+      allow delete: if false;
+    }
+
+    // Costos operativos del recuperador
+    match /recovererCosts/{costId} {
+      allow read, create, delete: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
+      allow update: if false;
+    }
+
+    // Pasaportes públicos estrictamente sanitizados (solo lectura por token, sin listar)
+    match /publicPassports/{publicToken} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
+    }
+
+    match /lotEvents/{eventId} {
+      allow read: if isSignedIn();
+      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
+      allow update, delete: if false;
+    }
+
+    match /lotEvidence/{evidenceId} {
+      allow read: if isSignedIn();
+      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
+      allow update, delete: if false;
+    }
+
+    match /lotChecks/{checkId} {
+      allow read: if isSignedIn();
+      allow create: if hasRole(['GESTOR', 'ADMINISTRADOR']);
+      allow update, delete: if false;
+    }
+
+    // Consolidaciones de lotes
+    match /lotConsolidations/{consId} {
+      allow read: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
+      allow create, update: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
+      allow delete: if false;
+    }
+
+    // Demanda industrial recurrente
+    match /buyerRequests/{reqId} {
+      allow read: if isSignedIn();
+      allow create, update: if hasRole(['COMPRADOR', 'ADMINISTRADOR']);
+      allow delete: if hasRole(['ADMINISTRADOR']);
+    }
+
+    // Reservas atómicas (gestionadas con transacción / backend)
+    match /reservations/{resId} {
+      allow read: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
+      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
+      allow update: if hasRole(['GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
+      allow delete: if false;
+    }
+
+    // Entregas y constancias
+    match /deliveries/{deliveryId} {
+      allow read: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
+      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
+      allow update: if hasRole(['GESTOR', 'ADMINISTRADOR'])
+        && (request.resource.data.status != 'aprovechamiento_confirmado'
+            || (request.resource.data.utilizationEvidence is list
+                && request.resource.data.utilizationEvidence.size() > 0));
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if hasRole(['ADMINISTRADOR']);
+      allow write: if false;
+    }
+
+    // Cualquier otra colección queda denegada por defecto
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

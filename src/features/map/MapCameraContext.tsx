@@ -1,0 +1,399 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
+import { useToast } from '@/components/ToastProvider';
+import { findNearestZone } from '@/lib/geoProjection';
+import { useDemoRepository } from '@/services/repository/DemoRepository';
+import type {
+  Coordinates,
+  MapMarkerItem,
+  TerritorialZone,
+  ZoneCategory,
+} from '@/types/domain';
+import {
+  ZERO_PADDING,
+  detectWebGLSupport,
+  paddingEquals,
+  type StageInteraction,
+  type StagePadding,
+  type StageViewId,
+} from './mapConstants';
+import type { CameraPose, MapCameraController } from './mapController';
+import { buildMapMarkers, DEFAULT_LAYERS, type MarkerLayers } from './markers';
+import { useCartagenaGeoData, type OsmAttribution } from './useCartagenaGeoData';
+
+export type StageMode = 'landing' | 'map' | 'dashboard' | 'veiled';
+
+export interface StageConfig {
+  mode: StageMode;
+  padding: StagePadding;
+  interaction: StageInteraction;
+  drift: boolean;
+}
+
+interface MapCameraContextValue {
+  controllerRef: MutableRefObject<MapCameraController | null>;
+  engine: 'maplibre' | 'canvas';
+  webglAvailable: boolean;
+  setEngine: (engine: 'maplibre' | 'canvas') => void;
+  handleWebGLFailed: () => void;
+  is3D: boolean;
+  setIs3D: (is3D: boolean) => void;
+  ready: boolean;
+  markReady: () => void;
+
+  // Datos y filtros territoriales compartidos entre Landing, Dashboard y Mapa
+  zones: TerritorialZone[];
+  attribution: OsmAttribution;
+  geoLoading: boolean;
+  activeCategory: ZoneCategory | 'all';
+  setActiveCategory: (category: ZoneCategory | 'all') => void;
+  layers: MarkerLayers;
+  toggleLayer: (key: keyof MarkerLayers) => void;
+  markers: MapMarkerItem[];
+
+  // Selección y marcado exacto
+  selectedZoneId: string;
+  selectedZone: TerritorialZone | null;
+  selectZone: (zone: TerritorialZone) => void;
+  selectZoneById: (zoneId: string) => void;
+  selectedMarkerId: string | null;
+  selectedMarker: MapMarkerItem | null;
+  selectMarker: (marker: MapMarkerItem | null) => void;
+  selectMarkerById: (markerId: string | null, sectorId?: string) => void;
+  pickMode: boolean;
+  setPickMode: (next: boolean) => void;
+  draftCoords: Coordinates | null;
+  setDraftCoords: (coords: Coordinates | null) => void;
+  pickCoords: (coords: Coordinates) => void;
+
+  // Orquestación espacial del escenario persistente
+  stageMode: StageMode;
+  applyStage: (config: StageConfig, opts?: { fly?: boolean; immediate?: boolean }) => void;
+  flyToOverview: () => void;
+  flyToCoords: (coords: Coordinates, zoom?: number) => void;
+  flyToPose: (pose: CameraPose, opts?: { duration?: number }) => void;
+  orbitCoords: (coords: Coordinates) => void;
+  rotateLeft: () => void;
+  rotateRight: () => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  toggle3D: () => void;
+}
+
+const MapCameraContext = createContext<MapCameraContextValue | null>(null);
+
+export function MapCameraProvider({ children }: { children: ReactNode }) {
+  const { buyerRequests, reports, opportunities } = useDemoRepository();
+  const { zones, attribution, loading: geoLoading } = useCartagenaGeoData();
+  const { notify } = useToast();
+
+  const controllerRef = useRef<MapCameraController | null>(null);
+  const lastStageRef = useRef<StageConfig>({
+    mode: 'landing',
+    padding: ZERO_PADDING,
+    interaction: 'none',
+    drift: true,
+  });
+  const pendingStageRef = useRef<{
+    config: StageConfig;
+    opts?: { fly?: boolean; immediate?: boolean };
+  } | null>(null);
+
+  const [webglAvailable] = useState<boolean>(() => detectWebGLSupport());
+  const [engine, setEngineState] = useState<'maplibre' | 'canvas'>(() =>
+    detectWebGLSupport() ? 'maplibre' : 'canvas',
+  );
+  const [is3D, setIs3D] = useState(true);
+  const [ready, setReady] = useState(false);
+
+  const [activeCategory, setActiveCategory] = useState<ZoneCategory | 'all'>('all');
+  const [layers, setLayers] = useState<MarkerLayers>(DEFAULT_LAYERS);
+  const [selectedZoneId, setSelectedZoneId] = useState<string>('bocagrande');
+  const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
+  const [pickMode, setPickModeState] = useState(false);
+  const [draftCoords, setDraftCoords] = useState<Coordinates | null>(null);
+  const [stageMode, setStageMode] = useState<StageMode>('landing');
+
+  const markers = useMemo(
+    () =>
+      buildMapMarkers({
+        opportunities,
+        reports,
+        buyerRequests,
+        layers,
+        activeCategory,
+      }),
+    [opportunities, reports, buyerRequests, layers, activeCategory],
+  );
+
+  const selectedMarker = useMemo(
+    () => markers.find((m) => m.id === selectedMarkerId) ?? null,
+    [markers, selectedMarkerId],
+  );
+
+  const selectedZone = useMemo(
+    () => zones.find((z) => z.id === selectedZoneId) ?? zones[0] ?? null,
+    [zones, selectedZoneId],
+  );
+
+  const executeStage = useCallback(
+    (config: StageConfig, opts?: { fly?: boolean; immediate?: boolean }) => {
+      const ctrl = controllerRef.current;
+      const prev = lastStageRef.current;
+
+      // Deduplicar llamadas idénticas (evita interrupciones en React StrictMode o re-renders)
+      if (
+        ctrl &&
+        !opts?.fly &&
+        !opts?.immediate &&
+        prev.mode === config.mode &&
+        prev.interaction === config.interaction &&
+        prev.drift === config.drift &&
+        paddingEquals(prev.padding, config.padding)
+      ) {
+        return;
+      }
+
+      lastStageRef.current = config;
+      setStageMode(config.mode);
+
+      if (!ctrl) {
+        pendingStageRef.current = { config, opts };
+        return;
+      }
+
+      ctrl.setInteraction(config.interaction);
+
+      if (config.mode === 'veiled') {
+        ctrl.setDrift(false);
+        ctrl.veilIn();
+        return;
+      }
+
+      if (prev.mode === 'veiled') {
+        ctrl.setPadding(config.padding, { immediate: true });
+        ctrl.veilOut();
+        ctrl.setDrift(config.drift);
+        return;
+      }
+
+      const viewId: StageViewId = config.mode === 'landing' ? 'landing' : 'overview';
+      const isLandingTransition =
+        (prev.mode === 'landing' && config.mode !== 'landing') ||
+        (prev.mode !== 'landing' && config.mode === 'landing');
+      const shouldFly = opts?.fly ?? isLandingTransition;
+
+      // Una sola llamada atómica de cámara: nunca se pisan setPadding y applyView
+      if (isLandingTransition || opts?.immediate || opts?.fly) {
+        ctrl.setDrift(config.drift);
+        ctrl.applyView(viewId, {
+          fly: shouldFly,
+          immediate: opts?.immediate,
+          padding: config.padding,
+        });
+      } else {
+        ctrl.setDrift(config.drift);
+        ctrl.setPadding(config.padding, { immediate: opts?.immediate });
+      }
+    },
+    [],
+  );
+
+  const markReady = useCallback(() => {
+    setReady(true);
+    const pending = pendingStageRef.current;
+    if (pending) {
+      pendingStageRef.current = null;
+      executeStage(pending.config, { ...pending.opts, immediate: true });
+    } else {
+      executeStage(lastStageRef.current, { immediate: true });
+    }
+  }, [executeStage]);
+
+  const setEngine = useCallback((next: 'maplibre' | 'canvas') => {
+    setReady(false);
+    setEngineState(next);
+  }, []);
+
+  const handleWebGLFailed = useCallback(() => {
+    setReady(false);
+    setEngineState('canvas');
+    notify({
+      tone: 'warning',
+      title: 'Modo Canvas 2D activado automáticamente',
+      description:
+        'Tu dispositivo no habilitó WebGL; Cartagena continúa operativa con el motor Canvas local.',
+    });
+  }, [notify]);
+
+  const toggleLayer = useCallback((key: keyof MarkerLayers) => {
+    setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const selectZone = useCallback((zone: TerritorialZone) => {
+    setSelectedZoneId(zone.id);
+    controllerRef.current?.flyToZone(zone);
+  }, []);
+
+  const selectZoneById = useCallback(
+    (zoneId: string) => {
+      setSelectedZoneId(zoneId);
+      const found = zones.find((z) => z.id === zoneId);
+      if (found) controllerRef.current?.flyToZone(found);
+    },
+    [zones],
+  );
+
+  const selectMarker = useCallback((marker: MapMarkerItem | null) => {
+    if (!marker) {
+      setSelectedMarkerId(null);
+      return;
+    }
+    setDraftCoords(null);
+    setPickModeState(false);
+    setSelectedMarkerId(marker.id);
+    setSelectedZoneId(marker.sectorId);
+    controllerRef.current?.flyToMarker(marker);
+  }, []);
+
+  const selectMarkerById = useCallback((markerId: string | null, sectorId?: string) => {
+    setSelectedMarkerId(markerId);
+    if (sectorId) setSelectedZoneId(sectorId);
+  }, []);
+
+  const setPickMode = useCallback((next: boolean) => {
+    setPickModeState(next);
+    if (!next) setDraftCoords(null);
+  }, []);
+
+  const pickCoords = useCallback(
+    (coords: Coordinates) => {
+      setDraftCoords(coords);
+      const nearest = findNearestZone(coords.lon, coords.lat, zones);
+      if (nearest) setSelectedZoneId(nearest.id);
+      controllerRef.current?.flyToCoords(coords, 17.0);
+    },
+    [zones],
+  );
+
+  const flyToOverview = useCallback(() => controllerRef.current?.flyToOverview(), []);
+  const flyToCoords = useCallback(
+    (coords: Coordinates, zoom?: number) => controllerRef.current?.flyToCoords(coords, zoom),
+    [],
+  );
+  const flyToPose = useCallback(
+    (pose: CameraPose, opts?: { duration?: number }) =>
+      controllerRef.current?.flyToPose(pose, opts),
+    [],
+  );
+  const orbitCoords = useCallback(
+    (coords: Coordinates) => controllerRef.current?.orbitCoords(coords),
+    [],
+  );
+  const rotateLeft = useCallback(() => controllerRef.current?.rotateLeft(), []);
+  const rotateRight = useCallback(() => controllerRef.current?.rotateRight(), []);
+  const zoomIn = useCallback(() => controllerRef.current?.zoomIn(), []);
+  const zoomOut = useCallback(() => controllerRef.current?.zoomOut(), []);
+  const toggle3D = useCallback(() => controllerRef.current?.toggle3D(), []);
+
+  const value = useMemo<MapCameraContextValue>(
+    () => ({
+      controllerRef,
+      engine,
+      webglAvailable,
+      setEngine,
+      handleWebGLFailed,
+      is3D,
+      setIs3D,
+      ready,
+      markReady,
+      zones,
+      attribution,
+      geoLoading,
+      activeCategory,
+      setActiveCategory,
+      layers,
+      toggleLayer,
+      markers,
+      selectedZoneId,
+      selectedZone,
+      selectZone,
+      selectZoneById,
+      selectedMarkerId,
+      selectedMarker,
+      selectMarker,
+      selectMarkerById,
+      pickMode,
+      setPickMode,
+      draftCoords,
+      setDraftCoords,
+      pickCoords,
+      stageMode,
+      applyStage: executeStage,
+      flyToOverview,
+      flyToCoords,
+      flyToPose,
+      orbitCoords,
+      rotateLeft,
+      rotateRight,
+      zoomIn,
+      zoomOut,
+      toggle3D,
+    }),
+    [
+      engine,
+      webglAvailable,
+      setEngine,
+      handleWebGLFailed,
+      is3D,
+      ready,
+      markReady,
+      zones,
+      attribution,
+      geoLoading,
+      activeCategory,
+      layers,
+      toggleLayer,
+      markers,
+      selectedZoneId,
+      selectedZone,
+      selectZone,
+      selectZoneById,
+      selectedMarkerId,
+      selectedMarker,
+      selectMarker,
+      selectMarkerById,
+      pickMode,
+      setPickMode,
+      draftCoords,
+      pickCoords,
+      stageMode,
+      executeStage,
+      flyToOverview,
+      flyToCoords,
+      flyToPose,
+      orbitCoords,
+      rotateLeft,
+      rotateRight,
+      zoomIn,
+      zoomOut,
+      toggle3D,
+    ],
+  );
+
+  return <MapCameraContext.Provider value={value}>{children}</MapCameraContext.Provider>;
+}
+
+export function useMapCamera(): MapCameraContextValue {
+  const ctx = useContext(MapCameraContext);
+  if (!ctx) throw new Error('useMapCamera debe usarse dentro de MapCameraProvider');
+  return ctx;
+}

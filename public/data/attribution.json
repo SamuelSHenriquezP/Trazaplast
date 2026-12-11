@@ -1,0 +1,12 @@
+{
+  "text": "© OpenStreetMap contributors · alturas estimadas cuando faltan datos",
+  "license": "ODbL",
+  "url": "https://www.openstreetmap.org/copyright",
+  "sourceFile": "ReLoop_Cartagena_3D.html",
+  "origin": {
+    "lon": -75.552,
+    "lat": 10.409
+  },
+  "buildingCount": 3303,
+  "knownHeightCount": 858
+}

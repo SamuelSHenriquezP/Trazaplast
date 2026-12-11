@@ -1,0 +1,882 @@
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
+import { toLocal, toLonLat } from '@/lib/geoProjection';
+import { CAMERA_MOTION, cameraMs } from '@/lib/motion';
+import type { Coordinates, MapMarkerItem, TerritorialZone } from '@/types/domain';
+import type { CameraPose, MapCameraController, MapEngineProps } from './mapController';
+import {
+  MAP_COLORS,
+  MAP_STATUS_META,
+  MARKER_COLORS,
+  ZERO_PADDING,
+  isActiveOpportunity,
+  isRealRoute,
+  markerShortStatus,
+  markerSymbol,
+  markerVisual,
+  paddingEquals,
+  type StageInteraction,
+  type StagePadding,
+  type StageViewId,
+} from './mapConstants';
+import type { LocalCartagenaDataset } from './useCartagenaGeoData';
+
+interface CameraState {
+  x: number;
+  y: number;
+  bearing: number;
+  pitch: number;
+  zoom: number;
+  pt: number;
+  pr: number;
+  pb: number;
+  pl: number;
+}
+
+interface ProjectedBuilding {
+  h: number;
+  known: number;
+  p: number[];
+  x: number;
+  y: number;
+}
+
+const VIEWS: Record<StageViewId, Omit<CameraState, 'pt' | 'pr' | 'pb' | 'pl'>> = {
+  overview: { x: 260, y: -70, bearing: -0.3, pitch: 0.93, zoom: 1.05 },
+  landing: { x: 120, y: -20, bearing: -0.56, pitch: 1.08, zoom: 1.22 },
+};
+
+const MAX_ZOOM = 16;
+
+const SECTOR_LABELS: Array<{ name: string; pos: [number, number]; water?: boolean }> = [
+  { name: 'MAR CARIBE', pos: toLocal(-75.5618, 10.4206), water: true },
+  { name: 'BAHÍA DE CARTAGENA', pos: toLocal(-75.5457, 10.3979), water: true },
+  { name: 'BOCAGRANDE', pos: toLocal(-75.5546, 10.4035) },
+  { name: 'GETSEMANÍ', pos: toLocal(-75.546, 10.4206) },
+  { name: 'CASTILLOGRANDE', pos: toLocal(-75.5526, 10.394) },
+];
+
+function viewportOf(cam: CameraState, W: number, H: number) {
+  const availW = Math.max(120, W - cam.pl - cam.pr);
+  const availH = Math.max(120, H - cam.pt - cam.pb);
+  const cosP = Math.cos(cam.pitch);
+  const S =
+    Math.min(availW / 2850, availH / (2900 * Math.max(1, cosP / Math.cos(0.93)))) * cam.zoom;
+  return { cx: cam.pl + availW / 2, cy: cam.pt + availH * 0.53, S, cosP };
+}
+
+export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngineProps>(
+  function CartagenaCanvasFallback(
+    {
+      markers,
+      selectedMarkerId,
+      draftCoords,
+      pickMode,
+      showLinks,
+      showLabels,
+      onSelectMarker,
+      onPickCoords,
+      onModeChange,
+      onReady,
+    },
+    ref,
+  ) {
+    const wrapRef = useRef<HTMLDivElement | null>(null);
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const datasetRef = useRef<LocalCartagenaDataset | null>(null);
+    const buildingsRef = useRef<ProjectedBuilding[]>([]);
+    const cameraRef = useRef<CameraState>({ ...VIEWS.landing, pt: 0, pr: 0, pb: 0, pl: 0 });
+    const animRef = useRef<number>(0);
+    const rafRef = useRef<number>(0);
+    const driftRef = useRef<{ enabled: boolean; raf: number; last: number }>({
+      enabled: false,
+      raf: 0,
+      last: 0,
+    });
+    const interactionRef = useRef<StageInteraction>('full');
+    const veilSnapshotRef = useRef<CameraState | null>(null);
+    const routeProgressRef = useRef<number>(1);
+    const routeAnimRef = useRef<{ raf: number; timer: number }>({ raf: 0, timer: 0 });
+    const draggingRef = useRef<{ x: number; y: number; id: number } | null>(null);
+    const sizeRef = useRef<{ w: number; h: number; dpr: number }>({ w: 0, h: 0, dpr: 1 });
+    const paddingRef = useRef<StagePadding>({ ...ZERO_PADDING });
+
+    const [loaded, setLoaded] = useState(false);
+    const [pinPositions, setPinPositions] = useState<
+      Array<{ marker: MapMarkerItem; left: number; top: number; visible: boolean }>
+    >([]);
+    const [labelPositions, setLabelPositions] = useState<
+      Array<{ name: string; water: boolean; left: number; top: number; visible: boolean }>
+    >([]);
+
+    const markersRef = useRef(markers);
+    const selectedIdRef = useRef(selectedMarkerId);
+    const draftCoordsRef = useRef(draftCoords);
+    const showLinksRef = useRef(showLinks);
+    const onModeChangeRef = useRef(onModeChange);
+    const onReadyRef = useRef(onReady);
+    markersRef.current = markers;
+    selectedIdRef.current = selectedMarkerId;
+    draftCoordsRef.current = draftCoords;
+    showLinksRef.current = showLinks;
+    onModeChangeRef.current = onModeChange;
+    onReadyRef.current = onReady;
+
+    const drawRef = useRef<() => void>(() => {});
+
+    drawRef.current = () => {
+      const canvas = canvasRef.current;
+      const data = datasetRef.current;
+      const { w: W, h: H, dpr } = sizeRef.current;
+      if (!canvas || !data || !W || !H) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const camera = cameraRef.current;
+      const cosB = Math.cos(camera.bearing);
+      const sinB = Math.sin(camera.bearing);
+      const { cx, cy, S, cosP } = viewportOf(camera, W, H);
+      const sinP = Math.sin(camera.pitch);
+
+      const project = (x: number, y: number, z = 0): [number, number] => {
+        const dx = x - camera.x;
+        const dy = y - camera.y;
+        const u = dx * cosB + dy * sinB;
+        const v = -dx * sinB + dy * cosB;
+        return [cx + u * S, cy - v * S * cosP - z * S * sinP * 1.2];
+      };
+
+      const ring = (arr: number[], z = 0, close = true) => {
+        for (let i = 0; i < arr.length; i += 2) {
+          const px = arr[i];
+          const py = arr[i + 1];
+          if (px === undefined || py === undefined) continue;
+          const p = project(px, py, z);
+          if (i === 0) ctx.moveTo(p[0], p[1]);
+          else ctx.lineTo(p[0], p[1]);
+        }
+        if (close) ctx.closePath();
+      };
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Mar con degradado exacto de ReLoop_Cartagena_3D.html
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, '#103845');
+      grad.addColorStop(0.55, '#0c2c3d');
+      grad.addColorStop(1, '#071b2d');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Tierra con halo ligero sin blur pesado
+      for (const [outer, holes] of data.land) {
+        ctx.beginPath();
+        ring(outer);
+        for (const hole of holes) ring(hole);
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(101, 211, 202, 0.1)';
+        ctx.lineWidth = 7;
+        ctx.stroke();
+        ctx.fillStyle = MAP_COLORS.land;
+        ctx.fill('evenodd');
+        ctx.strokeStyle = MAP_COLORS.landOutline;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Parques y playas
+      for (const [kind, poly] of data.parks) {
+        ctx.beginPath();
+        ring(poly);
+        ctx.fillStyle = kind ? MAP_COLORS.beach : MAP_COLORS.park;
+        ctx.fill();
+      }
+
+      // Agua interna y canales
+      for (const [, poly] of data.water) {
+        ctx.beginPath();
+        ring(poly);
+        ctx.fillStyle = MAP_COLORS.sea;
+        ctx.fill();
+        ctx.strokeStyle = MAP_COLORS.seaDeep;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Vías limpias estilo ReLoop_Cartagena_3D (sin doble casing)
+      const roadColors = [MAP_COLORS.roadLocal, MAP_COLORS.roadCasing, MAP_COLORS.roadFill];
+      const roadWidths = [1.5, 4, 7];
+      for (let group = 0; group < 3; group++) {
+        ctx.beginPath();
+        for (const [kind, line] of data.roads) {
+          if (kind === group) ring(line, 0, false);
+        }
+        ctx.strokeStyle = roadColors[group] ?? MAP_COLORS.roadFill;
+        ctx.lineWidth = Math.max(0.45, (roadWidths[group] ?? 1.5) * S);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+
+      // Edificios (algoritmo del pintor) en tonos neutros suaves
+      const sorted: Array<[number, ProjectedBuilding]> = [];
+      for (const b of buildingsRef.current) {
+        const center = project(b.x, b.y, b.h * 0.5);
+        if (center[0] < -85 || center[0] > W + 85 || center[1] < -100 || center[1] > H + 110) {
+          continue;
+        }
+        sorted.push([-(b.x - camera.x) * sinB + (b.y - camera.y) * cosB, b]);
+      }
+      sorted.sort((a, b) => b[0] - a[0]);
+
+      for (const [, b] of sorted) {
+        const pts: Array<[number, number]> = [];
+        for (let j = 0; j < b.p.length; j += 2) {
+          const px = b.p[j];
+          const py = b.p[j + 1];
+          if (px !== undefined && py !== undefined) pts.push(project(px, py));
+        }
+        const lift = b.h * S * sinP * 1.2;
+        if (lift > 0.65) {
+          const walls: Array<{ a: [number, number]; c: [number, number]; depth: number }> = [];
+          for (let j = 0; j < pts.length; j++) {
+            const a = pts[j];
+            const c = pts[(j + 1) % pts.length];
+            if (a && c) walls.push({ a, c, depth: (a[1] + c[1]) / 2 });
+          }
+          walls.sort((a, c) => a.depth - c.depth);
+          for (const { a, c } of walls) {
+            const dx = c[0] - a[0];
+            const dy = c[1] - a[1];
+            const shade = Math.abs(dx) / (Math.hypot(dx, dy) || 1);
+            ctx.fillStyle =
+              b.h > 55
+                ? shade > 0.73
+                  ? '#567c88'
+                  : '#315461'
+                : shade > 0.73
+                  ? '#466269'
+                  : '#354d55';
+            ctx.beginPath();
+            ctx.moveTo(a[0], a[1]);
+            ctx.lineTo(c[0], c[1]);
+            ctx.lineTo(c[0], c[1] - lift);
+            ctx.lineTo(a[0], a[1] - lift);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+        ctx.beginPath();
+        for (let j = 0; j < pts.length; j++) {
+          const pt = pts[j];
+          if (!pt) continue;
+          if (j === 0) ctx.moveTo(pt[0], pt[1] - lift);
+          else ctx.lineTo(pt[0], pt[1] - lift);
+        }
+        ctx.closePath();
+        ctx.fillStyle =
+          b.h > 85
+            ? MAP_COLORS.buildingDark
+            : b.h > 45
+              ? MAP_COLORS.buildingTall
+              : b.h > 18
+                ? MAP_COLORS.buildingMid
+                : MAP_COLORS.buildingLight;
+        ctx.fill();
+        if (b.h > 38) {
+          ctx.strokeStyle = '#d0e5df80';
+          ctx.lineWidth = 0.45;
+          ctx.stroke();
+        }
+      }
+
+      // Curva Bézier en pantalla entre dos puntos (progreso 0..1)
+      const strokeArc = (
+        a: [number, number],
+        b: [number, number],
+        progress: number,
+        color: string,
+        width: number,
+        dashed: boolean,
+        alpha: number,
+      ) => {
+        const mx = (a[0] + b[0]) / 2;
+        const my = (a[1] + b[1]) / 2;
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const cxp = mx - dy * 0.22;
+        const cyp = my + dx * 0.22 - Math.min(40, Math.hypot(dx, dy) * 0.15);
+        const steps = 48;
+        const last = Math.max(1, Math.round(progress * steps));
+        ctx.beginPath();
+        for (let i = 0; i <= last; i++) {
+          const t = i / steps;
+          const u = 1 - t;
+          const px = u * u * a[0] + 2 * u * t * cxp + t * t * b[0];
+          const py = u * u * a[1] + 2 * u * t * cyp + t * t * b[1];
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.setLineDash(dashed ? [6, 5] : []);
+        ctx.lineCap = 'round';
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = alpha;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([]);
+      };
+
+      const buyers = new Map(
+        markersRef.current.filter((m) => m.entityKind === 'buyer').map((b) => [b.sourceId, b]),
+      );
+      const projectMarker = (m: MapMarkerItem): [number, number] => {
+        const loc = toLocal(m.coords.lon, m.coords.lat);
+        return project(loc[0], loc[1], 8);
+      };
+
+      if (showLinksRef.current) {
+        for (const m of markersRef.current) {
+          if (m.entityKind !== 'opportunity' || !m.linkedBuyerId) continue;
+          const buyer = buyers.get(m.linkedBuyerId);
+          if (!buyer) continue;
+          strokeArc(projectMarker(m), projectMarker(buyer), 1, MARKER_COLORS.buyer, 1.6, true, 0.55);
+        }
+      }
+
+      // Ruta seleccionada: trazado progresivo, discontinuo si es ilustrativa
+      const selected = markersRef.current.find((m) => m.id === selectedIdRef.current);
+      if (selected?.entityKind === 'opportunity' && selected.linkedBuyerId) {
+        const buyer = buyers.get(selected.linkedBuyerId);
+        if (buyer) {
+          const real = isRealRoute(selected);
+          strokeArc(
+            projectMarker(selected),
+            projectMarker(buyer),
+            routeProgressRef.current,
+            real ? MARKER_COLORS.recovery : MARKER_COLORS.buyer,
+            3,
+            !real,
+            0.95,
+          );
+        }
+      }
+
+      // Anillos de enfoque
+      const activeTargetCoords = draftCoordsRef.current ?? selected?.coords ?? null;
+      const activeTargetColor = draftCoordsRef.current
+        ? '#397D9B'
+        : selected
+          ? markerVisual(selected).dashed
+            ? '#64736F'
+            : markerVisual(selected).fill
+          : '#397D9B';
+
+      if (activeTargetCoords) {
+        const loc = toLocal(activeTargetCoords.lon, activeTargetCoords.lat);
+        for (const radius of [16, 32, 54]) {
+          ctx.beginPath();
+          for (let i = 0; i <= 36; i++) {
+            const a = (i * Math.PI) / 18;
+            const p = project(loc[0] + radius * Math.cos(a), loc[1] + radius * Math.sin(a), 1);
+            if (i === 0) ctx.moveTo(p[0], p[1]);
+            else ctx.lineTo(p[0], p[1]);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = activeTargetColor;
+          ctx.lineWidth = radius === 16 ? 2.4 : radius === 32 ? 1.5 : 1;
+          ctx.globalAlpha = radius === 16 ? 0.95 : radius === 32 ? 0.55 : 0.28;
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      setPinPositions(
+        markersRef.current.map((marker) => {
+          const loc = toLocal(marker.coords.lon, marker.coords.lat);
+          const [left, top] = project(loc[0], loc[1], 2);
+          const visible = left >= 16 && left <= W - 16 && top >= 50 && top <= H - 40;
+          return { marker, left, top, visible };
+        }),
+      );
+
+      setLabelPositions(
+        SECTOR_LABELS.map((lbl) => {
+          const [left, top] = project(lbl.pos[0], lbl.pos[1]);
+          const visible = left >= 45 && left <= W - 45 && top >= 55 && top <= H - 65;
+          return { name: lbl.name, water: Boolean(lbl.water), left, top, visible };
+        }),
+      );
+    };
+
+    const scheduleDraw = () => {
+      if (!rafRef.current) {
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = 0;
+          drawRef.current();
+        });
+      }
+    };
+
+    const animateCamera = (
+      target: Partial<CameraState>,
+      duration = 450,
+      flight = false,
+    ) => {
+      cancelAnimationFrame(animRef.current);
+      const start = { ...cameraRef.current };
+      const end: CameraState = { ...start, ...target };
+      const deltaBearing = Math.atan2(
+        Math.sin(end.bearing - start.bearing),
+        Math.cos(end.bearing - start.bearing),
+      );
+      const travel = Math.hypot(end.x - start.x, end.y - start.y);
+      const flyArc =
+        flight && start.zoom > 3 && end.zoom > 3 ? Math.min(1.6, Math.log1p(travel / 250)) : 0;
+
+      onModeChangeRef.current(end.pitch > 0.1);
+
+      if (cameraMs(1) === 0 || duration === 0) {
+        cameraRef.current = end;
+        drawRef.current();
+        return;
+      }
+
+      const t0 = performance.now();
+      const step = (t: number) => {
+        const x = Math.min(1, (t - t0) / duration);
+        const e = x * x * (3 - 2 * x);
+        const pos = flight ? 1 - Math.pow(1 - e, 1.65) : e;
+        cameraRef.current = {
+          x: start.x + (end.x - start.x) * pos,
+          y: start.y + (end.y - start.y) * pos,
+          bearing: start.bearing + deltaBearing * e,
+          pitch: start.pitch + (end.pitch - start.pitch) * e,
+          zoom:
+            start.zoom *
+            Math.pow(end.zoom / start.zoom, e) *
+            Math.exp(-flyArc * Math.sin(Math.PI * e)),
+          pt: start.pt + (end.pt - start.pt) * e,
+          pr: start.pr + (end.pr - start.pr) * e,
+          pb: start.pb + (end.pb - start.pb) * e,
+          pl: start.pl + (end.pl - start.pl) * e,
+        };
+        drawRef.current();
+        if (x < 1) {
+          animRef.current = requestAnimationFrame(step);
+        } else {
+          cameraRef.current = end;
+          animRef.current = 0;
+          drawRef.current();
+        }
+      };
+      animRef.current = requestAnimationFrame(step);
+    };
+
+    const padTarget = (): Pick<CameraState, 'pt' | 'pr' | 'pb' | 'pl'> => ({
+      pt: paddingRef.current.top,
+      pr: paddingRef.current.right,
+      pb: paddingRef.current.bottom,
+      pl: paddingRef.current.left,
+    });
+
+    useEffect(() => {
+      let active = true;
+      const routeAnim = routeAnimRef.current;
+      const drift = driftRef.current;
+      fetch('/data/cartagena-local.json')
+        .then((res) => res.json() as Promise<LocalCartagenaDataset>)
+        .then((data) => {
+          if (!active) return;
+          datasetRef.current = data;
+          buildingsRef.current = data.buildings.map(([h, known, p]) => {
+            let x = 0;
+            let y = 0;
+            for (let i = 0; i < p.length; i += 2) {
+              x += p[i] ?? 0;
+              y += p[i + 1] ?? 0;
+            }
+            const count = p.length / 2 || 1;
+            return { h, known, p, x: x / count, y: y / count };
+          });
+          setLoaded(true);
+          drawRef.current();
+          onReadyRef.current();
+        })
+        .catch(() => {
+          // Estado vacío: el escenario conserva el color de mar
+        });
+
+      return () => {
+        active = false;
+        cancelAnimationFrame(animRef.current);
+        cancelAnimationFrame(rafRef.current);
+        cancelAnimationFrame(routeAnim.raf);
+        cancelAnimationFrame(drift.raf);
+        window.clearTimeout(routeAnim.timer);
+      };
+    }, []);
+
+    useEffect(() => {
+      if (!loaded) return;
+      scheduleDraw();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [markers, selectedMarkerId, draftCoords, showLinks, loaded]);
+
+    // Trazado progresivo de la ruta de la selección
+    useEffect(() => {
+      const anim = routeAnimRef.current;
+      cancelAnimationFrame(anim.raf);
+      window.clearTimeout(anim.timer);
+      if (cameraMs(1) === 0) {
+        routeProgressRef.current = 1;
+        scheduleDraw();
+        return;
+      }
+      routeProgressRef.current = 0;
+      anim.timer = window.setTimeout(() => {
+        const t0 = performance.now();
+        const step = (now: number) => {
+          const x = Math.min(1, (now - t0) / 1100);
+          routeProgressRef.current = 1 - Math.pow(1 - x, 3);
+          drawRef.current();
+          if (x < 1) anim.raf = requestAnimationFrame(step);
+        };
+        anim.raf = requestAnimationFrame(step);
+      }, 450);
+      return () => {
+        cancelAnimationFrame(anim.raf);
+        window.clearTimeout(anim.timer);
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedMarkerId]);
+
+    useEffect(() => {
+      const wrap = wrapRef.current;
+      const canvas = canvasRef.current;
+      if (!wrap || !canvas) return;
+
+      const resize = () => {
+        const rect = wrap.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        sizeRef.current = { w: rect.width, h: rect.height, dpr };
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+        drawRef.current();
+      };
+
+      const observer = new ResizeObserver(resize);
+      observer.observe(wrap);
+      resize();
+
+      return () => observer.disconnect();
+    }, []);
+
+    useImperativeHandle(
+      ref,
+      () => {
+        const startDrift = () => {
+          const d = driftRef.current;
+          cancelAnimationFrame(d.raf);
+          d.last = performance.now();
+          const tick = (now: number) => {
+            if (!d.enabled) return;
+            if (now - d.last >= 33) {
+              const dt = Math.min(0.1, (now - d.last) / 1000);
+              d.last = now;
+              if (!animRef.current) {
+                cameraRef.current.bearing +=
+                  (CAMERA_MOTION.driftDegPerSecond * Math.PI * dt) / 180;
+                drawRef.current();
+              }
+            }
+            d.raf = requestAnimationFrame(tick);
+          };
+          d.raf = requestAnimationFrame(tick);
+        };
+
+        return {
+          rotateLeft: () => animateCamera({ bearing: cameraRef.current.bearing - 0.35 }),
+          rotateRight: () => animateCamera({ bearing: cameraRef.current.bearing + 0.35 }),
+          zoomIn: () =>
+            animateCamera({ zoom: Math.min(cameraRef.current.zoom * 1.35, MAX_ZOOM) }),
+          zoomOut: () => animateCamera({ zoom: Math.max(cameraRef.current.zoom / 1.35, 0.7) }),
+          toggle3D: () => {
+            const nextPitch =
+              cameraRef.current.pitch > 0.1 ? 0 : cameraRef.current.zoom > 4 ? 1.12 : 0.93;
+            animateCamera({ pitch: nextPitch });
+          },
+          flyToOverview: () =>
+            animateCamera({ ...VIEWS.overview, ...padTarget() }, 900, true),
+          flyToZone: (zone: TerritorialZone) => {
+            const [x, y] = toLocal(zone.center[0], zone.center[1]);
+            animateCamera(
+              { x, y, bearing: -0.7, pitch: 1.06, zoom: 5.5, ...padTarget() },
+              1000,
+              true,
+            );
+          },
+          flyToMarker: (marker: MapMarkerItem) => {
+            const [x, y] = toLocal(marker.coords.lon, marker.coords.lat);
+            animateCamera(
+              {
+                x,
+                y,
+                bearing: cameraRef.current.bearing + 0.3,
+                pitch: 1.14,
+                zoom: 10.5,
+                ...padTarget(),
+              },
+              1200,
+              true,
+            );
+          },
+          flyToCoords: (coords: Coordinates) => {
+            const [x, y] = toLocal(coords.lon, coords.lat);
+            animateCamera(
+              { x, y, bearing: -0.75, pitch: 1.12, zoom: 9.5, ...padTarget() },
+              1050,
+              true,
+            );
+          },
+          orbitCoords: (coords: Coordinates) => {
+            const [x, y] = toLocal(coords.lon, coords.lat);
+            animateCamera(
+              {
+                x,
+                y,
+                bearing: cameraRef.current.bearing + 1.5,
+                pitch: 1.15,
+                zoom: 10.8,
+                ...padTarget(),
+              },
+              2100,
+              false,
+            );
+          },
+          flyToPose: (pose: CameraPose, opts) => {
+            if (pose.padding) paddingRef.current = pose.padding;
+            const [x, y] = toLocal(pose.center[0], pose.center[1]);
+            const zoom = Math.max(1.0, Math.min(12, Math.pow(1.9, pose.zoom - 13.4)));
+            const pitch = (pose.pitch * Math.PI) / 180;
+            const bearing = (pose.bearing * Math.PI) / 180;
+            animateCamera(
+              { x, y, zoom, pitch, bearing, ...padTarget() },
+              cameraMs(opts?.duration ?? 1400),
+              true,
+            );
+          },
+
+          applyView: (view, opts) => {
+            if (opts?.padding) paddingRef.current = opts.padding;
+            veilSnapshotRef.current = null;
+            const target = { ...VIEWS[view], ...padTarget() };
+            if (opts?.immediate) animateCamera(target, 0);
+            else if (opts?.fly) animateCamera(target, CAMERA_MOTION.flyMs, true);
+            else animateCamera(target, CAMERA_MOTION.easeMs, false);
+          },
+
+          setPadding: (padding, opts) => {
+            if (paddingEquals(padding, paddingRef.current)) return;
+            paddingRef.current = padding;
+            animateCamera(padTarget(), opts?.immediate ? 0 : CAMERA_MOTION.paddingMs, false);
+          },
+
+          setDrift: (enabled) => {
+            driftRef.current.enabled = enabled && cameraMs(1) !== 0;
+            if (driftRef.current.enabled) startDrift();
+            else cancelAnimationFrame(driftRef.current.raf);
+          },
+
+          setInteraction: (level) => {
+            interactionRef.current = level;
+          },
+
+          veilIn: () => {
+            if (!veilSnapshotRef.current) veilSnapshotRef.current = { ...cameraRef.current };
+            const snap = veilSnapshotRef.current;
+            animateCamera(
+              { zoom: Math.max(0.8, snap.zoom * 0.78), pitch: Math.max(0.4, snap.pitch - 0.2) },
+              1700,
+              false,
+            );
+          },
+          veilOut: () => {
+            const snap = veilSnapshotRef.current;
+            if (!snap) return;
+            veilSnapshotRef.current = null;
+            animateCamera({ ...snap, ...padTarget() }, 1100, false);
+          },
+          setPointerOffset: () => {
+            // En Canvas fallback mantenemos la deriva ligera sin sobrecargar repintado por mousemove
+          },
+        } satisfies MapCameraController;
+      },
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [],
+    );
+
+    const canInteract = () => interactionRef.current !== 'none';
+
+    return (
+      <div ref={wrapRef} className="relative h-full w-full overflow-hidden bg-map-sea-deep">
+        <canvas
+          ref={canvasRef}
+          className={`block h-full w-full touch-none ${
+            pickMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+          }`}
+          aria-label="Mapa interactivo de Cartagena sin WebGL, con datos de OpenStreetMap"
+          onClick={(e) => {
+            if (!pickMode) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const sx = e.clientX - rect.left;
+            const sy = e.clientY - rect.top;
+            const cam = cameraRef.current;
+            const { w: W, h: H } = sizeRef.current;
+            const cosB = Math.cos(cam.bearing);
+            const sinB = Math.sin(cam.bearing);
+            const { cx, cy, S, cosP } = viewportOf(cam, W, H);
+            const u = (sx - cx) / S;
+            const v = (cy - sy) / (S * Math.max(0.25, cosP));
+            const x = cam.x + u * cosB - v * sinB;
+            const y = cam.y + u * sinB + v * cosB;
+            const [lon, lat] = toLonLat(x, y);
+            onPickCoords({
+              lon: Math.round(lon * 1e6) / 1e6,
+              lat: Math.round(lat * 1e6) / 1e6,
+            });
+          }}
+          onPointerDown={(e) => {
+            if (!canInteract()) return;
+            cancelAnimationFrame(animRef.current);
+            animRef.current = 0;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            draggingRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+          }}
+          onPointerMove={(e) => {
+            const dragging = draggingRef.current;
+            if (!dragging || dragging.id !== e.pointerId) return;
+            const cam = cameraRef.current;
+            const { w: W, h: H } = sizeRef.current;
+            const { S, cosP } = viewportOf(cam, W, H);
+            const dx = (e.clientX - dragging.x) / S;
+            const dy = (e.clientY - dragging.y) / (S * Math.max(0.25, cosP));
+            const cosB = Math.cos(cam.bearing);
+            const sinB = Math.sin(cam.bearing);
+            cam.x = Math.max(-2400, Math.min(2400, cam.x - (dx * cosB + dy * sinB)));
+            cam.y = Math.max(-2900, Math.min(2900, cam.y - (dx * sinB - dy * cosB)));
+            draggingRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+            scheduleDraw();
+          }}
+          onPointerUp={(e) => {
+            if (draggingRef.current?.id === e.pointerId) draggingRef.current = null;
+          }}
+          onPointerCancel={(e) => {
+            if (draggingRef.current?.id === e.pointerId) draggingRef.current = null;
+          }}
+          onWheel={(e) => {
+            if (interactionRef.current !== 'full') return;
+            e.preventDefault();
+            cameraRef.current.zoom = Math.max(
+              0.7,
+              Math.min(MAX_ZOOM, cameraRef.current.zoom * Math.exp(-e.deltaY * 0.0018)),
+            );
+            scheduleDraw();
+          }}
+        />
+
+        {/* Etiquetas de sector estilo ReLoop (ocultas en la portada) */}
+        {showLabels && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+            {labelPositions.map(
+              (lbl) =>
+                lbl.visible && (
+                  <div
+                    key={lbl.name}
+                    style={{
+                      left: `${lbl.left}px`,
+                      top: `${lbl.top}px`,
+                      color: lbl.water ? '#8db5be' : '#a5c5cb',
+                      letterSpacing: lbl.water ? '0.18em' : '0.11em',
+                      textShadow: '0 1px 4px #071921',
+                    }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 text-[10px] font-medium whitespace-nowrap uppercase"
+                  >
+                    {lbl.name}
+                  </div>
+                ),
+            )}
+          </div>
+        )}
+
+        {/* Pines estilo ReLoop (etiqueta oscura + orbe luminoso) en /mapa */}
+        {showLabels && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            {pinPositions.map(({ marker, left, top, visible }) => {
+              if (!visible) return null;
+              const statusMeta = MAP_STATUS_META[marker.status];
+              const visual = markerVisual(marker);
+              const isSelected = marker.id === selectedMarkerId;
+              const showLabel = cameraRef.current.zoom < 4.5;
+
+              return (
+                <button
+                  key={marker.id}
+                  type="button"
+                  aria-label={`${marker.title} — ${statusMeta.label}`}
+                  aria-pressed={isSelected}
+                  onClick={() => onSelectMarker(marker)}
+                  style={{ left: `${left}px`, top: `${top}px`, zIndex: isSelected ? 20 : 10 }}
+                  className="pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full cursor-pointer flex-col items-center gap-1 transition-transform hover:scale-105"
+                >
+                  {showLabel && (
+                    <span
+                      className="block rounded-[7px] px-2 py-1 text-left text-[10px] leading-tight font-medium whitespace-nowrap"
+                      style={{
+                        backgroundColor: 'rgba(16, 36, 46, 0.92)',
+                        color: '#dcebea',
+                        border: `1px ${visual.dashed ? 'dashed' : 'solid'} ${isSelected ? visual.fill : `${visual.fill}99`}`,
+                        boxShadow: isSelected
+                          ? `0 0 0 1px ${visual.fill}, 0 4px 14px rgba(6, 23, 32, 0.55)`
+                          : '0 3px 12px rgba(6, 23, 32, 0.5)',
+                      }}
+                    >
+                      <span className="block font-medium text-[#dcebea]">{marker.shortLabel}</span>
+                      <span className="mt-0.5 block text-[9.5px] font-medium" style={{ color: visual.fill }}>
+                        {markerShortStatus(marker)}
+                      </span>
+                    </span>
+                  )}
+                  <span className="relative grid h-6 w-6 place-items-center">
+                    {isActiveOpportunity(marker) && (
+                      <span
+                        className="tp-pulse-ring"
+                        style={{ ['--tp-pulse-color' as string]: visual.fill }}
+                      />
+                    )}
+                    <span
+                      className="relative grid h-6 w-6 place-items-center rounded-full text-[12px] leading-none font-bold"
+                      style={{
+                        backgroundColor: visual.fill,
+                        color: '#10242e',
+                        border: `2px ${visual.dashed ? 'dashed' : 'solid'} #e1eeee`,
+                        boxShadow: `0 0 0 4px ${visual.fill}33, 0 0 16px ${visual.fill}88`,
+                      }}
+                    >
+                      {markerSymbol(marker)}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  },
+);
