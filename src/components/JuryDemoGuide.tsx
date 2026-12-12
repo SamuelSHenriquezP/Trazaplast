@@ -49,7 +49,7 @@ const JURY_GOLDEN_PATH: DemoStep[] = [
     title: 'Prueba la cámara y el análisis',
     route: '/reportes',
     nature: 'Simulado',
-    description: 'Usa una muestra o toma una foto. Autoriza el análisis simulado para ver las zonas señaladas. La imagen permanece en tu dispositivo.',
+    description: 'Sube una foto y autoriza el análisis con Gemini. Revisa los recuadros y pulsa Marcar recolección y acopio. La foto de ejemplo usa un resultado simulado.',
   },
   {
     step: 5,

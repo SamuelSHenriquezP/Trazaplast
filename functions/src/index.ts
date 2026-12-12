@@ -153,6 +153,71 @@ export const vision = onRequest(
   (req, res) => handleVisionHttp(req, res),
 );
 
+const juryImage = z.object({
+  imageDataUrl: z.string().max(2_800_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/),
+  mode: z.enum(['fast', 'deep_3_stage']),
+  consentAccepted: z.literal(true),
+}).strict();
+const juryOrigins = new Set(['https://trazaplast-demo.web.app', 'https://trazaplast-demo.firebaseapp.com']);
+const juryHits = new Map<string, number>();
+let minute = 0;
+let day = 0;
+let daily = 0;
+
+function admitJuryRequest(ip: string) {
+  const now = Date.now();
+  if (Math.floor(now / 86400000) !== day) {
+    day = Math.floor(now / 86400000);
+    daily = 0;
+  }
+  if (Math.floor(now / 60000) !== minute) {
+    minute = Math.floor(now / 60000);
+    juryHits.clear();
+  }
+  const count = juryHits.get(ip) ?? 0;
+  const total = juryHits.get('total') ?? 0;
+  if (count >= 8 || total >= 20 || daily >= 200) return false;
+  juryHits.set(ip, count + 1);
+  juryHits.set('total', total + 1);
+  daily++;
+  return true;
+}
+
+export async function handleJuryVision(req: IncomingMessage & { body?: unknown; ip?: string }, res: ServerResponse) {
+  const reply = (status: number, payload: unknown) => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
+    res.end(JSON.stringify(payload));
+  };
+  if (req.method !== 'POST' || !juryOrigins.has(req.headers.origin ?? '') ||
+      req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    return reply(403, { error: 'Abre la presentación para analizar la fotografía.' });
+  }
+  const input = juryImage.safeParse(req.body);
+  if (!input.success) return reply(400, { error: 'Verifica la foto y el consentimiento.' });
+  const bytes = Buffer.from(input.data.imageDataUrl.split(',')[1]!, 'base64');
+  if (bytes.length < 128 || bytes.length > 2 * 1024 * 1024 ||
+      bytes.readUInt16BE(0) !== 0xffd8 || bytes.readUInt16BE(bytes.length - 2) !== 0xffd9)
+    return reply(400, { error: 'La fotografía no es válida. Prueba con otra imagen.' });
+  if (!admitJuryRequest(req.ip || 'jury')) return reply(429, { error: 'Se alcanzó el límite de análisis de la demo. Intenta más tarde.' });
+  try {
+    const result = await runServerVisionAnalysis({ ...input.data, presentation: true });
+    reply(200, { ...result, id: crypto.randomUUID(), createdAt: new Date().toISOString() });
+  } catch {
+    reply(503, { error: 'No se pudo analizar la foto. Vuelve a intentarlo.' });
+  }
+}
+
+export const visionJurado = onRequest({
+  region: 'us-central1',
+  serviceAccount: defineString('TRAZAPLAST_JURY_SERVICE_ACCOUNT', {
+    default: 'trazaplast-vision-jurado@trazaplast.iam.gserviceaccount.com',
+  }),
+  secrets: ['GEMINI_API_KEY'],
+  maxInstances: 1,
+  concurrency: 4,
+  timeoutSeconds: 55,
+}, (req, res) => handleJuryVision(req, res));
+
 // Arranque directo opcional (p. ej. Cloud Run / Node local)
 if (process.env.TRAZAPLASTIC_FUNCTIONS_SERVE === 'true') {
   const port = Number(process.env.PORT || 8787);

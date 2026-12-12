@@ -3,7 +3,51 @@ import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { handleVisionHttp } from './dist/index.js';
+import { handleVisionHttp, handleJuryVision } from './dist/index.js';
+import { readFile } from 'node:fs/promises';
+
+test('la demo valida origen, foto y consentimiento y solo llama a Gemini', async (t) => {
+  const origin = 'https://trazaplast-demo.web.app';
+  const body = {
+    consentAccepted: true, mode: 'fast',
+    imageDataUrl: 'data:image/jpeg;base64,' + (await readFile(new URL('../server/demo.jpg', import.meta.url))).toString('base64'),
+  };
+  const call = async (payload, site = origin) => {
+    const res = {
+      writeHead(status) { this.status = status; },
+      end(value) { this.payload = JSON.parse(value); },
+    };
+    await handleJuryVision({ method: 'POST', headers: { origin: site, 'content-type': 'application/json' }, body: payload }, res);
+    return res;
+  };
+  process.env.GEMINI_API_KEY = 'test';
+  const responses = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(new URL(url).hostname, 'generativelanguage.googleapis.com');
+    const data = JSON.parse(options.body);
+    assert.ok(data.generationConfig.responseJsonSchema.properties.findings);
+    responses.push(data);
+    const raw = {
+      imageQuality: 'adecuada', suggestedMaterial: 'PET aparente', suggestedColor: 'Claro',
+      suggestedPresentation: 'Botella', suggestedCleanliness: 'limpio',
+      estimatedWeightRangeKg: { min: 0, max: 1 }, stage1SceneSummary: 'Envases',
+      stage2CropsSummary: 'Visibilidad media', stage3CriticalReview: 'Validación manual',
+      findings: [{ id: '1', category: 'plastico', label: 'Envase', note: 'Visible', x: 20, y: 15, width: 30, height: 50 }],
+      riskFlags: [], limitations: [],
+    };
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(raw) }] } }] });
+  });
+  assert.equal((await call(body, 'https://example.org')).status, 403);
+  assert.equal((await call({ ...body, consentAccepted: false })).status, 400);
+  assert.equal((await call({ ...body, coords: { lat: 10, lon: -75 } })).status, 400);
+  assert.equal((await call({ ...body, imageDataUrl: 'data:image/jpeg;base64,Zm9v' })).status, 400);
+  assert.equal(responses.length, 0);
+  const ok = await call(body);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.payload.raw.findings[0].category, 'plastico');
+  assert.equal(ok.payload.imageDataUrl, undefined);
+  assert.equal(responses.length, 1);
+});
 
 function request(auth, body) {
   return new Promise((resolve, reject) => {

@@ -230,6 +230,8 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
     (config: StageConfig, opts?: { fly?: boolean; immediate?: boolean }) => {
       const ctrl = controllerRef.current;
       const prev = lastStageRef.current;
+      // La vista actual sustituye cualquier petición previa a la carga del mapa.
+      if (ctrl) pendingStageRef.current = null;
 
       // Deduplicar llamadas idénticas (evita interrupciones en React StrictMode o re-renders)
       if (

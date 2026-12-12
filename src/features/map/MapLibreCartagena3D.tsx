@@ -19,6 +19,7 @@ import { toLocal, toLonLat } from '@/lib/geoProjection';
 import { CAMERA_MOTION, DURATION, cameraMs } from '@/lib/motion';
 import type { Coordinates, MapMarkerItem, TerritorialZone } from '@/types/domain';
 import type { CameraPose, MapCameraController, MapLibreEngineProps } from './mapController';
+import { collectionRoute } from './collectionRoute';
 import {
   LANDING_CAMERA,
   MAP_COLORS,
@@ -454,7 +455,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         filter: ['==', ['get', 'kind'], 'illustrative'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': MARKER_COLORS.buyer,
+          'line-color': ['case', ['==', ['get', 'pickup'], true], '#FFE390', MARKER_COLORS.buyer],
           'line-width': 3,
           'line-dasharray': [2, 1.6],
           'line-opacity': 0.95,
@@ -523,6 +524,12 @@ function resolveRoute(
   markers: MapMarkerItem[],
   selectedMarkerId: string | null,
 ): RouteTarget {
+  const route = collectionRoute(markers, selectedMarkerId);
+  if (route) return {
+    from: [route.pickup.coords.lon, route.pickup.coords.lat],
+    to: [route.center.coords.lon, route.center.coords.lat],
+    real: false,
+  };
   const selected = markers.find((m) => m.id === selectedMarkerId);
   if (!selected || selected.entityKind !== 'opportunity' || !selected.linkedBuyerId) return null;
   const buyer = markers.find(
@@ -932,7 +939,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
           features: [
             {
               type: 'Feature',
-              properties: { kind },
+              properties: { kind, pickup: Boolean(collectionRoute(markers, selectedMarkerId)) },
               geometry: { type: 'LineString', coordinates: arc.slice(0, count) },
             },
           ],
@@ -1040,9 +1047,9 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
         // Jamás aplicar transform/scale al nodo raíz de MapLibreMarker (choca con el translate de MapLibre y provoca temblor)
         btn.className =
           'tp-map-pin group flex cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0 whitespace-nowrap select-none';
-        btn.style.zIndex = isSelected ? '20' : '10';
+        btn.style.zIndex = isSelected ? '20' : item.entityKind === 'collection' ? '15' : '10';
 
-        if (pinLabelsVisible || item.entityKind === 'collection') {
+        if (pinLabelsVisible || isSelected || item.entityKind === 'collection') {
           const pill = document.createElement('span');
           pill.className =
             'tp-map-pin-pill pointer-events-none block rounded-[8px] px-2.5 py-1 text-left text-[10px] leading-tight font-medium';
@@ -1243,6 +1250,18 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
               ...withPadding(),
             });
             onModeChangeRef.current(zone.camera.pitch > 8);
+          },
+          fitCollection: (from, to) => {
+            const map = mapRef.current;
+            if (!map) return;
+            beginCameraMove(map);
+            const pad = paddingRef.current;
+            map.fitBounds([[Math.min(from.lon, to.lon), Math.min(from.lat, to.lat)],
+              [Math.max(from.lon, to.lon), Math.max(from.lat, to.lat)]], {
+              padding: { left: pad.left + 90, right: pad.right + 90, top: pad.top + 95, bottom: pad.bottom + 45 },
+              duration: cameraMs(850), maxZoom: 17, pitch: 0, bearing: 0, linear: true,
+            });
+            onModeChangeRef.current(false);
           },
           flyToMarker: (marker: MapMarkerItem) => {
             const map = mapRef.current;

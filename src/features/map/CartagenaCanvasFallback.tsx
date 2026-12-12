@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import { toLocal, toLonLat } from '@/lib/geoProjection';
+import { collectionRoute } from './collectionRoute';
 import { CAMERA_MOTION, cameraMs } from '@/lib/motion';
 import type { Coordinates, MapMarkerItem, TerritorialZone } from '@/types/domain';
 import type { CameraPose, MapCameraController, MapEngineProps } from './mapController';
@@ -370,6 +371,11 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
 
       // Ruta seleccionada: trazado progresivo, discontinuo si es ilustrativa
       const selected = markersRef.current.find((m) => m.id === selectedIdRef.current);
+      const delivery = collectionRoute(markersRef.current, selectedIdRef.current);
+      if (delivery) {
+        strokeArc(projectMarker(delivery.pickup), projectMarker(delivery.center),
+          routeProgressRef.current, '#FFE390', 3.5, true, 1);
+      }
       if (selected?.entityKind === 'opportunity' && selected.linkedBuyerId) {
         const buyer = buyers.get(selected.linkedBuyerId);
         if (buyer) {
@@ -640,6 +646,17 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
               true,
             );
           },
+          fitCollection: (from, to) => {
+            const [x1, y1] = toLocal(from.lon, from.lat);
+            const [x2, y2] = toLocal(to.lon, to.lat);
+            const pad = padTarget();
+            const { w, h } = sizeRef.current;
+            const scale = viewportOf({ ...cameraRef.current, ...pad, zoom: 1, pitch: 0 }, w, h).S;
+            const zoom = Math.min(10,
+              Math.max(120, w - pad.pl - pad.pr - 165) / Math.max(1, Math.abs(x2 - x1)) / scale,
+              Math.max(90, h - pad.pt - pad.pb - 155) / Math.max(1, Math.abs(y2 - y1)) / scale);
+            animateCamera({ x: (x1 + x2) / 2, y: (y1 + y2) / 2, pitch: 0, bearing: 0, zoom, ...pad }, 700);
+          },
           flyToMarker: (marker: MapMarkerItem) => {
             const [x, y] = toLocal(marker.coords.lon, marker.coords.lat);
             animateCamera(
@@ -876,7 +893,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
               const statusMeta = MAP_STATUS_META[marker.status];
               const visual = markerVisual(marker);
               const isSelected = marker.id === selectedMarkerId;
-              const showLabel = marker.entityKind === 'collection' || (mobile ? isSelected : cameraRef.current.zoom < 4.5);
+              const showLabel = marker.entityKind === 'collection' || isSelected || (!mobile && cameraRef.current.zoom < 4.5);
 
               return (
                 <button
@@ -885,7 +902,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
                   aria-label={`${marker.title} — ${statusMeta.label}`}
                   aria-pressed={isSelected}
                   onClick={() => onSelectMarker(marker)}
-                  style={{ left, top: mobile ? top + 22 : top, zIndex: isSelected ? 20 : 10 }}
+                  style={{ left, top: mobile ? top + 22 : top, zIndex: isSelected ? 20 : marker.entityKind === 'collection' ? 15 : 10 }}
                   className="tp-map-pin pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full cursor-pointer flex-col items-center gap-1 select-none"
                 >
                   {showLabel && (

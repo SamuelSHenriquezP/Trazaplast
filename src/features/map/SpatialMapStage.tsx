@@ -1,4 +1,6 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
+import { collectionRoute } from './collectionRoute';
 import { AnimatePresence, motion } from 'motion/react';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { veilTransition } from '@/lib/motion';
@@ -42,6 +44,13 @@ export function SpatialMapStage({ allowOperations }: { allowOperations: boolean 
   const isInteractive = allowOperations && stageMode === 'map';
   const showVeil = stageMode === 'veiled';
   const showLabels = isInteractive;
+  const { state } = useLocation();
+  const visiblePins = useMemo(() => {
+    if (!isInteractive) return NO_MARKERS;
+    if (pickMode || !selectedMarkerId || selectedMarkerId !== state?.focusPickup) return markers;
+    const route = collectionRoute(markers, selectedMarkerId);
+    return route ? [route.pickup, route.center] : markers;
+  }, [isInteractive, markers, selectedMarkerId, state, pickMode]);
 
   return (
     <div
@@ -54,7 +63,7 @@ export function SpatialMapStage({ allowOperations }: { allowOperations: boolean 
         <Suspense fallback={null}>
           <MapLibreCartagena3D
             ref={controllerRef}
-            markers={isInteractive ? markers : NO_MARKERS}
+            markers={visiblePins}
             selectedMarkerId={isInteractive ? selectedMarkerId : null}
             draftCoords={isInteractive ? draftCoords : null}
             pickMode={pickMode && isInteractive}
@@ -75,7 +84,7 @@ export function SpatialMapStage({ allowOperations }: { allowOperations: boolean 
           key={isMobile ? 'mobile' : 'desktop'}
           mobile={isMobile}
           ref={controllerRef}
-          markers={isInteractive ? markers : NO_MARKERS}
+          markers={visiblePins}
           selectedMarkerId={isInteractive ? selectedMarkerId : null}
           draftCoords={isInteractive ? draftCoords : null}
           pickMode={pickMode && isInteractive}

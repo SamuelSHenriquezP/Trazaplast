@@ -55,6 +55,7 @@ import {
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 import type { TerritorialZone, ZoneCategory } from '@/types/domain';
 import { useMapCamera } from './MapCameraContext';
+import { collectionRoute } from './collectionRoute';
 import {
   LEGEND_ITEMS,
   MAP_STATUS_META,
@@ -81,6 +82,9 @@ export function OperationsMapPage() {
 
   const {
     engine,
+    ready,
+    controllerRef,
+    selectMarkerById,
     webglAvailable,
     setEngine,
     is3D,
@@ -123,6 +127,8 @@ export function OperationsMapPage() {
   const [locating, setLocating] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const prevZoneIdRef = useRef(selectedZoneId);
+  const pickupId = typeof state?.focusPickup === 'string' ? state.focusPickup : null;
+  const route = collectionRoute(markers, selectedMarker?.id ?? null);
 
   const [draftTitle, setDraftTitle] = useState('');
   const [draftMaterial, setDraftMaterial] = useState('Botellas PET transparentes');
@@ -130,8 +136,9 @@ export function OperationsMapPage() {
 
   // Abrir drawer automáticamente al seleccionar marcador, marcar punto o tocar una zona en el mapa
   useEffect(() => {
+    if (selectedMarker?.id === pickupId && !draftCoords) return;
     if (selectedMarker || draftCoords) setDrawerOpen(true);
-  }, [selectedMarker, draftCoords]);
+  }, [selectedMarker, draftCoords, pickupId]);
 
   useEffect(() => {
     const requested = state?.focusCollection as string | undefined;
@@ -164,6 +171,22 @@ export function OperationsMapPage() {
       drift: false,
     });
   }, [applyStage, drawerOpen, isMobile]);
+
+  useEffect(() => {
+    if (!pickupId || lastFocus.current === pickupId || !ready) return;
+    if (activeCategory !== 'all') { setActiveCategory('all'); return; }
+    if (!layers.reports) { toggleLayer('reports'); return; }
+    const target = collectionRoute(markers, pickupId);
+    if (!target || !controllerRef.current) return;
+    setDraftCoords(null);
+    setPickMode(false);
+    setDrawerOpen(false);
+    selectMarkerById(pickupId);
+    if (drawerOpen) return;
+    lastFocus.current = pickupId;
+    controllerRef.current.fitCollection(target.pickup.coords, target.center.coords);
+  }, [pickupId, ready, markers, controllerRef, drawerOpen, activeCategory, setActiveCategory,
+    layers.reports, toggleLayer, selectMarkerById, setDraftCoords, setPickMode]);
 
   const draftZone = useMemo<TerritorialZone | null>(() => {
     if (!draftCoords) return null;
@@ -846,6 +869,24 @@ export function OperationsMapPage() {
         </div>
       </div>
 
+      {route && !drawerOpen && !pickMode && (
+        <section aria-label="Ruta de recolección" className="pointer-events-auto absolute bottom-16 left-3 z-30 max-w-sm rounded-2xl border border-tp-line bg-tp-white p-3 shadow-hud max-md:right-16 md:left-5 md:p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-tp-muted">Recolección → Acopio · Trayecto ilustrativo</p>
+              <h2 className="mt-1 font-bold text-tp-petrol">
+                {zones.find((zone) => zone.id === route.pickup.sectorId)?.name ?? 'Cartagena'} → Chambacú
+              </h2>
+            </div>
+            <button aria-label="Cerrar ruta" onClick={() => selectMarker(null)} className="p-1"><X size={18} /></button>
+          </div>
+          <p className="mt-1 line-clamp-2 text-sm">{reports.find((report) => report.id === route.pickup.sourceId)?.aiMaterial ?? route.pickup.title}</p>
+          {route.pickup.status === 'urgente_riesgo' && <p className="text-xs font-bold text-tp-danger">Requiere revisión especializada.</p>}
+          <a href={route.directions} className="mt-2 inline-flex items-center gap-2 text-sm font-bold text-tp-ocean" target="_blank" rel="noreferrer">
+            <Navigation size={16} /> Ver ruta de referencia en Google Maps
+          </a>
+        </section>
+      )}
       <FloatingDrawer
         open={drawerOpen}
         onClose={() => {

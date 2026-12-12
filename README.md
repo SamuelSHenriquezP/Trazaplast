@@ -1,18 +1,45 @@
 # Trazaplastic · Mercado y recuperación de plásticos en Cartagena
 
-**[Abrir la aplicación](https://trazaplast.web.app/)** · [Mercado y acopio](https://trazaplast.web.app/mercado) · [Mapa](https://trazaplast.web.app/mapa) · [Cámara y reportes](https://trazaplast.web.app/reportes) · [Video de demostración](docs/Demo-Trazaplastic.mp4)
+**[Entrar a la demo sin cuenta](https://trazaplast-demo.web.app/dashboard)** · **[Analizar una foto con IA](https://trazaplast-demo.web.app/reportes)** · [Probar el mercado](https://trazaplast-demo.web.app/mercado) · [Ver el mapa](https://trazaplast-demo.web.app/mapa)
+
+[Portada de la presentación](https://trazaplast-demo.web.app/) · [Video de demostración](docs/Demo-Trazaplastic.mp4) · [Aplicación operativa con inicio de sesión](https://trazaplast.web.app/)
 
 Trazaplastic conecta a quienes encuentran, recuperan y compran plástico en Cartagena de Indias. Un ciudadano puede reportar una acumulación con foto y ubicación. Un recolector puede consultar alertas y encontrar el centro de acopio. El centro publica materiales por kilogramo y las empresas envían pedidos. La plataforma también registra el recorrido de los lotes, las evidencias de entrega, los costos y las jornadas ambientales.
 
 ## Presentación para jurados
 
-**[Entrar directamente a la demo sin cuenta](https://trazaplast-demo.web.app/dashboard)** · [Portada de la presentación](https://trazaplast-demo.web.app/) · [Probar un pedido](https://trazaplast-demo.web.app/mercado)
+La demo abre directamente con el perfil de **administrador**. El botón **Guía** ofrece un recorrido de siete pasos. En **Perfil** puedes elegir cualquiera de los siete roles. Cada pestaña tiene sus propios datos de ejemplo y al recargar vuelve al estado inicial.
 
-El jurado comienza como administrador de una demostración con datos ficticios. En **Guía** hay un recorrido de siete pasos. Desde **Perfil** se puede cambiar entre los siete roles. En **Mercado y acopio** se pueden pedir 2 kg de PET y aceptar o rechazar la solicitud en la misma vista. La cámara y el GPS requieren los permisos del dispositivo. El análisis de imágenes es simulado y las fotos permanecen en el navegador. Recargar la página restablece los ejemplos y el perfil de administrador.
+### Prueba 1 · De una foto al mapa
+
+1. Abre [Cámara y reportes](https://trazaplast-demo.web.app/reportes). En **Reporte Ciudadano** pulsa **Subir foto** y selecciona una imagen nítida de una botella o envase. También puedes usar la cámara. Evita rostros y datos personales.
+2. Marca la autorización y pulsa **Analizar foto**. Gemini examina la escena, busca objetos por zonas y contrasta los hallazgos. Verás recuadros numerados sobre la imagen, el material aparente y las advertencias. Si la foto es insuficiente o no se identifica plástico, prueba otra.
+3. Para imágenes subidas, la presentación propone un punto de recolección en el **Centro Histórico de Cartagena**. Es una ubicación de ejemplo. Puedes modificarla con **Cambiar ubicación**. Al tomar una foto desde la cámara, el navegador solicita permiso para usar el GPS.
+4. Pulsa **Marcar recolección y acopio**. El mapa encuadra el punto de recolección y el acopio de **Chambacú**. La línea discontinua une ambos puntos de forma ilustrativa. Pulsa **Ver ruta de referencia en Google Maps** para calcular el trayecto por calles.
+5. Cierra la tarjeta de la ruta para volver al mapa completo. En **Mercado y acopio → Alertas de plástico** puedes volver a consultar el punto durante la misma sesión de demostración.
+
+**Privacidad y alcance.** Cuando eliges una foto propia y autorizas su análisis, el navegador la comprime y la envía a la función de la demo para procesarla con Gemini. La función no recibe las coordenadas ni escribe la imagen o el resultado en Firestore o Storage. Al abrir Google Maps se comparten con ese servicio el origen y el destino. **Usar foto de ejemplo** reproduce una simulación local identificada en pantalla. Si el análisis de una foto propia falla, se muestra el error.
+
+### Prueba 2 · De la oferta del centro al pedido de la empresa
+
+1. En [Mercado y acopio](https://trazaplast-demo.web.app/mercado), selecciona **Vista de empresa**. Solicita 2 kg de PET a 1.500 COP/kg y comprueba que el total sea 3.000 COP.
+2. En la misma pestaña, cambia a **Vista de centro de acopio**. Busca el número del pedido en **Pedidos recibidos** y acepta o rechaza. El rechazo libera los 2 kg reservados.
+3. Regresa a **Vista de empresa** y comprueba el estado en **Pedidos enviados**. Los pedidos, precios e inventarios de la presentación son ficticios.
+
+### Prueba 3 · Trazabilidad e impacto
+
+Abre [Lotes y QR](https://trazaplast-demo.web.app/lotes) y revisa el historial del lote comercial. De 100 kg despachados se aceptaron 95 kg y quedó documentada la diferencia de pesaje. En [Jornadas](https://trazaplast-demo.web.app/jornadas) hay otro caso con 100 kg recuperados en playa, 30 kg separados y 70 kg de rechazo. En [Impacto e informes](https://trazaplast-demo.web.app/impacto) puedes comprobar por qué se contabilizan 200 kg gestionados. El lote de 30 kg ya forma parte de la jornada.
 
 La presentación identifica el [punto histórico de Chambacú](https://www.esenttia.co/noticias/contaminar-o-reciclar/) como referencia. La [dirección publicada por Cartagena Amigable](https://centrodeacopiocartagena.co/) se muestra aparte para distinguirla del marcador de ejemplo.
 
-Para reproducirla, instala las dependencias de la raíz con Node.js 24 y ejecuta `npm run build:jurado` y `npm run preview:jurado`. Abre [localhost:4181/dashboard](http://localhost:4181/dashboard). Esta variante no necesita emuladores ni credenciales. Para actualizar exclusivamente el sitio de presentación, usa `npm run deploy:jurado`. La compilación se guarda en `dist-jurado/` y [su configuración de Hosting](firebase.jurado.json) solo publica archivos estáticos. El sitio operativo mantiene su propia compilación y la autenticación de Firebase.
+### Diferencias entre entornos
+
+| Entorno | Acceso | Datos y análisis |
+| --- | --- | --- |
+| [Demo pública](https://trazaplast-demo.web.app/dashboard) | Sin cuenta, administrador de ejemplo | Datos temporales en la pestaña. Gemini para fotos propias y simulación para la muestra |
+| [Aplicación operativa](https://trazaplast.web.app/) | Correo verificado y perfil activo | Firebase, permisos por rol, análisis autenticado e historial persistente |
+| Demo local con emuladores | Cuentas de prueba | Firestore y Storage locales, análisis simulado |
+| Vista previa de jurado | Sin cuenta | Datos en memoria. Para el análisis de fotos propias usa la demo publicada |
 
 ## Primeros pasos en la aplicación operativa
 
@@ -58,7 +85,7 @@ El primer administrador lo designa un responsable del proyecto en Firestore. Deb
 
 La portada y los pasaportes históricos con un token público válido pueden consultarse sin sesión. Los módulos operativos requieren una cuenta verificada y activa. La API vuelve a validar la identidad, el rol y la relación con cada registro.
 
-## Cámara, ubicación y privacidad
+## Cámara, ubicación y privacidad en la aplicación operativa
 
 - El navegador solicita acceso a la cámara al abrirla. Al capturar la foto se detiene la cámara y se solicita la ubicación. Si el GPS no está disponible, se puede elegir un sector, usar el punto marcado en el mapa o escribir coordenadas.
 - Se admiten fotos JPEG, PNG y WebP de hasta 8 MB. El navegador las adapta a un máximo de 1280 píxeles en el lado mayor antes del análisis.
@@ -155,6 +182,24 @@ Sin los emuladores se omiten las pruebas que los requieren. Las pruebas automati
 
 ## Despliegue
 
+### Sitio de presentación
+
+Para reproducir la interfaz local con Node.js 24, ejecuta `npm ci`, `npm run build:jurado` y `npm run preview:jurado`. Abre [localhost:4181/dashboard](http://localhost:4181/dashboard). La compilación se guarda en `dist-jurado/`. El comando de vista previa sirve la interfaz y la muestra local. El análisis real de la demo necesita la ruta de Firebase Hosting.
+
+En el proyecto configurado, [firebase.jurado.json](firebase.jurado.json) dirige únicamente `POST /api/vision-jurado` a la función `visionJurado`. Se ejecuta con una identidad separada, configurada mediante `TRAZAPLAST_JURY_SERVICE_ACCOUNT` en `functions/.env.trazaplast`, y acceso al secreto `GEMINI_API_KEY`. No necesita permisos sobre los datos operativos. La función valida el origen, el consentimiento, el formato y el tamaño del JPEG. Aplica límites de solicitudes en memoria por instancia. El uso de Gemini puede generar costos y estos límites se reinician al reciclar la instancia.
+
+Para publicar cambios en la función y en la interfaz de la demo, ejecuta desde la raíz con Firebase CLI autenticada y los permisos correspondientes.
+
+```sh
+npm ci --prefix functions
+npx firebase-tools deploy --project trazaplast --only functions:visionJurado
+npm run deploy:jurado
+```
+
+Si solo cambia la interfaz del jurado, basta con `npm run deploy:jurado`. Este comando publica exclusivamente el sitio `trazaplast-demo`.
+
+### Sitio operativo
+
 Sigue la [guía de despliegue paso a paso](docs/OPERACION.md#despliegue) para configurar IAM, reglas, índices, Secret Manager, Cloud Run, Vision y Hosting. El proyecto publicado es `trazaplast` y la región de los servicios es `us-central1`. Con los servicios ya configurados, para publicar solo la interfaz usa una terminal limpia con la configuración web de producción.
 
 ```powershell
@@ -163,7 +208,7 @@ npm run build
 npx firebase-tools deploy --project trazaplast --only hosting
 ```
 
-Comprueba la portada y las rutas directas `/mercado`, `/mapa` y `/reportes`. Sin sesión, la API de operaciones debe responder `403` y un POST a Vision debe responder `401`. Tras iniciar sesión, comprueba que aparecen el catálogo autorizado y el formulario de reporte. En la demo valida el ciclo de pedido con dos cuentas distintas.
+Comprueba la portada y las rutas directas `/mercado`, `/mapa` y `/reportes`. Sin sesión, la API de operaciones debe responder `403` y un POST a Vision debe responder `401`. Tras iniciar sesión, comprueba que aparecen el catálogo autorizado y el formulario de reporte. En la demo local con emuladores valida el ciclo de pedido con dos cuentas distintas.
 
 ### Resolución de problemas
 

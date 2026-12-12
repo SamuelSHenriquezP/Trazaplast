@@ -5,10 +5,31 @@ import { ChainProvider, useChain } from '@/chain/context';
 import { create } from '@/chain/model';
 import { DemoRepositoryProvider, useDemoRepository } from '@/services/repository/DemoRepository';
 import { getFirebaseServices } from '@/services/firebase/firebaseConfig';
+import { collectionRoute } from '@/features/map/collectionRoute';
+import type { MapMarkerItem } from '@/types/domain';
 
 vi.mock('@/presentation', () => ({ isPresentation: true }));
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('ubica el reporte elegido y abre la ruta desde el Centro Histórico al acopio de Chambacú', () => {
+  const pickup: MapMarkerItem = {
+    id: 'photo', entityKind: 'report', sourceId: 'photo', sectorId: 'centro-historico',
+    coords: { lat: 10.422245, lon: -75.550057 }, title: 'Recolección', shortLabel: 'PET',
+    status: 'pendiente', zoneCategory: 'zona_turistica', subtitle: '', description: '', isDemo: true,
+  };
+  const center: MapMarkerItem = {
+    ...pickup, id: 'center', sourceId: 'center', entityKind: 'collection',
+    title: 'Cartagena Amigable', shortLabel: 'Chambacú', coords: { lat: 10.4266, lon: -75.5401 },
+  };
+  const markers = [center, pickup];
+  const route = collectionRoute(markers, pickup.id)!;
+  const query = new URL(route.directions).searchParams;
+  expect(query.get('origin')).toBe('10.422245,-75.550057');
+  expect(query.get('destination')).toBe('10.4266,-75.5401');
+  expect(collectionRoute(markers, center.id)).toBeNull();
+  expect(collectionRoute([pickup], pickup.id)).toBeNull();
+});
 
 function wrapper({ children }: { children: ReactNode }) {
   return <DemoRepositoryProvider><ChainProvider>{children}</ChainProvider></DemoRepositoryProvider>;

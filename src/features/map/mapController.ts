@@ -25,6 +25,7 @@ export interface MapCameraController {
   flyToOverview: () => void;
   flyToZone: (zone: TerritorialZone) => void;
   flyToMarker: (marker: MapMarkerItem) => void;
+  fitCollection: (from: Coordinates, to: Coordinates) => void;
   flyToCoords: (coords: Coordinates, zoom?: number) => void;
   orbitCoords: (coords: Coordinates) => void;
   /** Vuelo cinematográfico a una pose libre (scrollytelling de recorrido por la ciudad). */

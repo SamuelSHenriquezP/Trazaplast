@@ -43,6 +43,7 @@ import {
 } from '@/types/domain';
 
 type VisionTab = 'escaner' | 'reporte' | 'laboratorio';
+const CENTRO_DEMO = { lat: 10.422245, lon: -75.550057 };
 
 function isInCartagena({ lon, lat }: Coordinates) {
   return lon >= -75.62 && lon <= -75.48 && lat >= 10.35 && lat <= 10.46;
@@ -141,12 +142,12 @@ export function ReportsAndVisionPage() {
     saveVisionInspection,
     reviewVisionInspection,
   } = useDemoRepository();
-  const { applyStage, zones, flyToCoords } = useMapCamera();
+  const { applyStage, zones } = useMapCamera();
   const { notify } = useToast();
   const aiProvider = useMemo(() => createAIProvider(), []);
 
   const [tab, setTab] = useState<VisionTab>(
-    draft || currentRole === 'CIUDADANO' ? 'reporte' : 'escaner',
+    isPresentation || draft || currentRole === 'CIUDADANO' ? 'reporte' : 'escaner',
   );
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -157,6 +158,9 @@ export function ReportsAndVisionPage() {
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanPhotoUrl, setScanPhotoUrl] = useState<string | null>(null);
+  const [scanExample, setScanExample] = useState(false);
+  const [reportExample, setReportExample] = useState(false);
+  const [labExample, setLabExample] = useState(true);
   const [scanCoords, setScanCoords] = useState<Coordinates | null>(null);
   const [scanLocating, setScanLocating] = useState(false);
   const locationRequests = useRef({ scan: 0, report: 0 });
@@ -191,6 +195,7 @@ export function ReportsAndVisionPage() {
   const [repError, setRepError] = useState('');
   const [repLocating, setRepLocating] = useState(false);
   const [repCreatedCode, setRepCreatedCode] = useState<string | null>(null);
+  const [repCreatedId, setRepCreatedId] = useState('');
   const [repAnalyzing, setRepAnalyzing] = useState(false);
   const [repInspection, setRepInspection] = useState<VisionInspection | null>(null);
   const repZone = repCoords ? findNearestZone(repCoords.lon, repCoords.lat, zones) : null;
@@ -322,12 +327,14 @@ export function ReportsAndVisionPage() {
     const photo = canvas.toDataURL('image/jpeg', 0.82);
     if (tab === 'reporte') {
       setRepPhotoUrl(photo);
+      setReportExample(false);
       setRepPhotoMeta('Foto tomada con la cámara');
       setRepInspection(null);
       setRepConsent(false);
       setRepError('');
     } else {
       setScanPhotoUrl(photo);
+      setScanExample(false);
       setScanFileName(`camara-${Date.now()}.jpg`);
       setScanResult(null);
       setScanConfirmed(false);
@@ -347,6 +354,7 @@ export function ReportsAndVisionPage() {
       const compressed = await validateAndCompressImage(file);
       resetPhotoLocation('scan');
       setScanPhotoUrl(compressed.dataUrl);
+      setScanExample(false);
       setScanFileName(file.name);
       setScanResult(null);
       setScanConfirmed(false);
@@ -366,7 +374,7 @@ export function ReportsAndVisionPage() {
     if (!scanPhotoUrl) return;
     setScanLoading(true);
     try {
-      const result = await aiProvider.analyzeImage({
+      const result = await createAIProvider(scanExample).analyzeImage({
         imageDataUrl: scanPhotoUrl,
         mode: 'fast',
         consentAccepted: scanConsent,
@@ -440,8 +448,10 @@ export function ReportsAndVisionPage() {
     try {
       const c = await validateAndCompressImage(file);
       setRepPhotoUrl(c.dataUrl);
+      setReportExample(false);
       setRepPhotoMeta(file.name);
       if (fromCamera) locatePhoto('report');
+      else if (isPresentation && !draft?.coords) setReportLocation(CENTRO_DEMO, true);
     } catch (err) {
       setRepError(err instanceof Error ? err.message : 'No se pudo abrir la foto.');
     } finally {
@@ -513,22 +523,24 @@ export function ReportsAndVisionPage() {
     setRepError('');
     setRepAnalyzing(true);
     try {
-      const result = await aiProvider.analyzeImage({
+      const result = await createAIProvider(reportExample).analyzeImage({
         imageDataUrl: repPhotoUrl,
         mode: 'deep_3_stage',
         consentAccepted: true,
       });
       setRepInspection(result);
+      if (isUsableReportPhoto(result)) setRepMaterial(result.suggestedMaterial);
       if (!isUsableReportPhoto(result))
         setRepError('La foto no permite identificar plástico con claridad. Toma otra foto con buena luz.');
-    } catch {
-      setRepError('No pudimos analizar la foto. Intenta de nuevo. El reporte aún no se ha enviado.');
+    } catch (err) {
+      setRepError(err instanceof Error && !(err instanceof TypeError) && err.message.length < 180
+        ? err.message : 'No pudimos analizar la foto. Intenta de nuevo. El reporte aún no se ha enviado.');
     } finally {
       setRepAnalyzing(false);
     }
   };
 
-  const handleSubmitCitizenReport = async () => {
+  const handleSubmitCitizenReport = async (openMap = false) => {
     if (repAnalyzing || repLocating || !repCoords || !repZone || !repPhotoUrl || !repConsent ||
       !repInspection || !isUsableReportPhoto(repInspection)) return;
     setRepError('');
@@ -536,7 +548,7 @@ export function ReportsAndVisionPage() {
     const inspection = repInspection;
     try {
       const created = await addReportPoint({
-        title: repTitle || `Reporte en ${repZone.name}`,
+        title: repTitle || (isPresentation ? `Recolección · ${repZone.name}` : `Reporte en ${repZone.name}`),
         coords: repCoords,
         sectorId: repZone.id,
         zoneCategory: repZone.zoneCategory,
@@ -558,8 +570,10 @@ export function ReportsAndVisionPage() {
       saveVisionInspection({ ...inspection, reportId: created.id });
       setSelectedInspectionId(inspection.id);
       setRepCreatedCode(created.code);
+      setRepCreatedId(created.id);
       setReportStep(3);
-      notify({ tone: 'success', title: `Reporte ${created.code} enviado para revisión` });
+      if (openMap) navigate('/mapa', { state: { focusPickup: created.id } });
+      else notify({ tone: 'success', title: `Reporte ${created.code} enviado para revisión` });
     } catch {
       setRepError('No se pudo guardar el reporte. Intenta de nuevo.');
     } finally {
@@ -576,7 +590,7 @@ export function ReportsAndVisionPage() {
     setLabError(null);
     setLabRunning(true);
     try {
-      const res = await aiProvider.analyzeImage({
+      const res = await createAIProvider(labExample).analyzeImage({
         imageDataUrl: photo,
         mode: 'deep_3_stage',
         consentAccepted: labConsent,
@@ -634,7 +648,7 @@ export function ReportsAndVisionPage() {
     <motion.div {...pageTransition} className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
       <PageHeader
         eyebrow="TRAZAPLAST Vision · Campo y Ciudadanía"
-        title="Escáner Inteligente, Reportes y Laboratorio Visual"
+        title={isPresentation ? 'Reconoce el plástico y ubica la recolección' : 'Escáner Inteligente, Reportes y Laboratorio Visual'}
         description="Identifica materiales en una foto, reporta un punto de acumulación o revisa una inspección."
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -769,6 +783,7 @@ export function ReportsAndVisionPage() {
                           stopCamera();
                           resetPhotoLocation('scan');
                           setScanPhotoUrl(buildDemoSamplePhoto('PET Bocagrande', '#E58A56'));
+                          setScanExample(true);
                           setScanFileName('muestra-pet-bocagrande.jpg');
                           setScanResult(null);
                           setScanConfirmed(false);
@@ -814,7 +829,7 @@ export function ReportsAndVisionPage() {
                       className="h-4 w-4 accent-tp-ocean"
                     />
                     <span>
-                      Autorizo el análisis visual de esta fotografía (sin datos personales).
+                      {isPresentation && !scanExample ? 'Autorizo el envío de la foto a Gemini para su análisis, sin datos personales.' : 'Autorizo el análisis visual de esta fotografía (sin datos personales).'}
                     </span>
                   </label>
                   <input
@@ -877,6 +892,23 @@ export function ReportsAndVisionPage() {
                     <p className="text-[11px] text-tp-muted">{scanResult.limitations[0]}</p>
 
                     <div className="flex flex-wrap gap-2">
+                      {isUsableReportPhoto(scanResult) && scanPhotoUrl && (
+                        <Button size="sm" variant="primary" disabled={scanLocating || scanLoading || !scanConsent} onClick={() => {
+                          const gps = scanCoords && isInCartagena(scanCoords) ? scanCoords : null;
+                          resetPhotoLocation('report');
+                          if (gps) setReportLocation(gps);
+                          else if (isPresentation && !draft?.coords) setReportLocation(CENTRO_DEMO, true);
+                          setReportExample(scanExample);
+                          setRepPhotoUrl(scanPhotoUrl);
+                          setRepPhotoMeta('Fotografía del escáner');
+                          setRepConsent(true);
+                          setRepInspection(scanResult);
+                          setRepMaterial(scanResult.suggestedMaterial);
+                          setRepError('');
+                          setReportStep(2);
+                          setTab('reporte');
+                        }}>Marcar punto de recolección</Button>
+                      )}
                       <Button
                         size="sm"
                         variant="primary"
@@ -1038,8 +1070,9 @@ export function ReportsAndVisionPage() {
                       Paso 1 · Fotografía y descripción del punto
                     </h2>
                     <p className="text-sm text-tp-muted">
-                      Toma una foto clara de los residuos. Al capturar se solicitará tu ubicación.
-                      Luego podrás ver el análisis y confirmar dónde está el material.
+                      {isPresentation
+                        ? 'Sube una foto para analizarla con Gemini. El punto de recolección de ejemplo está en el Centro Histórico y el acopio en Chambacú. Puedes cambiar la ubicación o tomar una foto con GPS.'
+                        : 'Toma una foto clara de los residuos. Al capturar se solicitará tu ubicación. Luego podrás ver el análisis y confirmar dónde está el material.'}
                     </p>
                     {cameraActive && (
                       <div className="overflow-hidden rounded-xl border border-tp-line bg-tp-petrol">
@@ -1098,6 +1131,9 @@ export function ReportsAndVisionPage() {
                           onClick={() => {
                             stopCamera();
                             setRepPhotoUrl(buildDemoSamplePhoto('Reporte Playa', '#397D9B'));
+                            resetPhotoLocation('report');
+                            if (isPresentation && !draft?.coords) setReportLocation(CENTRO_DEMO, true);
+                            setReportExample(true);
                             setRepPhotoMeta('Foto de ejemplo');
                             setRepInspection(null);
                             setRepConsent(false);
@@ -1147,7 +1183,7 @@ export function ReportsAndVisionPage() {
                       <p className="rounded-lg bg-tp-bg p-2 text-xs text-tp-petrol" aria-live="polite">
                         {repLocating ? 'Buscando ubicación de la foto…' : repCoords && (
                           <a href={directionsTo(repCoords)} target="_blank" rel="noreferrer" className="underline">
-                            {repCoords === draft?.coords ? 'Punto marcado' : 'Ubicación capturada'} · {repZone?.name ?? 'Cartagena'} · {formatCoordsLabel(repCoords)}
+                            {repApproximate ? 'Punto de referencia' : repCoords === draft?.coords ? 'Punto marcado' : 'Ubicación capturada'} · {repZone?.name ?? 'Cartagena'} · {formatCoordsLabel(repCoords)}
                           </a>
                         )}
                       </p>
@@ -1209,10 +1245,18 @@ export function ReportsAndVisionPage() {
                       <span>
                         Autorizo el análisis visual asistido por IA sobre esta foto (sin rostros ni
                         datos personales).
+                        {isPresentation && (reportExample ? ' La muestra usa un resultado simulado.' : ' La foto se enviará a Gemini. La ubicación se queda en esta pestaña.')}
                       </span>
                     </label>
 
                     <div className="flex flex-wrap justify-end gap-2">
+                      {isPresentation && isUsableReportPhoto(repInspection) && repCoords && (
+                        <Button variant="primary" icon={<MapPin className="h-4 w-4" />}
+                          disabled={!repZone || !repConsent || repLocating || repAnalyzing || cameraActive || cameraStarting}
+                          onClick={() => void handleSubmitCitizenReport(true)}>
+                          Marcar recolección y acopio
+                        </Button>
+                      )}
                       <Button
                         variant="secondary"
                         icon={<ScanLine className="h-4 w-4" />}
@@ -1226,7 +1270,7 @@ export function ReportsAndVisionPage() {
                         disabled={cameraActive || cameraStarting || repPhotoLoading || repAnalyzing || !repPhotoUrl || !repConsent || !isUsableReportPhoto(repInspection)}
                         onClick={() => { setRepError(''); setReportStep(2); }}
                       >
-                        Continuar a ubicación
+                        {isPresentation && repCoords ? 'Cambiar ubicación' : 'Continuar a ubicación'}
                       </Button>
                     </div>
                   </div>
@@ -1325,11 +1369,11 @@ export function ReportsAndVisionPage() {
                       <Button
                         variant="accent"
                         disabled={repAnalyzing || repLocating || !repCoords || !repZone}
-                        onClick={handleSubmitCitizenReport}
+                        onClick={() => void handleSubmitCitizenReport(isPresentation)}
                       >
                         {repAnalyzing
                           ? 'Guardando reporte…'
-                          : 'Enviar reporte'}
+                          : isPresentation ? 'Marcar recolección y acopio' : 'Enviar reporte'}
                       </Button>
                     </div>
                   </div>
@@ -1365,7 +1409,7 @@ export function ReportsAndVisionPage() {
                         to="/mapa"
                         variant="primary"
                         icon={<MapPin className="h-4 w-4" />}
-                        onClick={() => { if (repCoords) flyToCoords(repCoords, 16.8); }}
+                        state={{ focusPickup: repCreatedId }}
                       >
                         Ver ubicación en el mapa
                       </ButtonLink>
@@ -1445,7 +1489,7 @@ export function ReportsAndVisionPage() {
                           )}
                           <Link
                             to="/mapa"
-                            onClick={() => flyToCoords(rep.coords, 16.8)}
+                            state={{ focusPickup: rep.id }}
                             className="inline-flex items-center px-2 text-xs font-medium text-tp-ocean hover:underline"
                           >
                             Ubicar →
@@ -1477,6 +1521,7 @@ export function ReportsAndVisionPage() {
                         try {
                           const c = await validateAndCompressImage(f);
                           setLabPhotoUrl(c.dataUrl);
+                          setLabExample(false);
                           setLabConsent(false);
                           setLabError(null);
                         } catch (err) {
@@ -1510,7 +1555,7 @@ export function ReportsAndVisionPage() {
                       onChange={(e) => setLabConsent(e.target.checked)}
                       className="h-4 w-4 accent-tp-ocean"
                     />
-                    Consentimiento IA
+                    {isPresentation && !labExample ? 'Autorizo el envío de esta foto a Gemini para su análisis' : 'Consentimiento IA'}
                   </label>
                 </div>
 

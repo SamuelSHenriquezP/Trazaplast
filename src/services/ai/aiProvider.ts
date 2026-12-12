@@ -1,4 +1,5 @@
 import { isFirebaseConfigured } from '@/services/firebase/environment';
+import { isPresentation } from '@/presentation';
 import {
   RawVisionResponseSchema,
   applyDeterministicVisionRules,
@@ -54,7 +55,7 @@ export async function validateAndCompressImage(file: File): Promise<{
     };
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       const maxDim = 1280;
@@ -66,12 +67,7 @@ export async function validateAndCompressImage(file: File): Promise<{
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        resolve({
-          dataUrl: rawDataUrl,
-          width: img.width,
-          height: img.height,
-          sizeKb: Math.round(file.size / 1024),
-        });
+        reject(new Error('No se pudo preparar la fotografía.'));
         return;
       }
       ctx.drawImage(img, 0, 0, w, h);
@@ -83,13 +79,7 @@ export async function validateAndCompressImage(file: File): Promise<{
         sizeKb: Math.round((compressed.length * 0.75) / 1024),
       });
     };
-    img.onerror = () =>
-      resolve({
-        dataUrl: rawDataUrl,
-        width: 1024,
-        height: 768,
-        sizeKb: Math.round(file.size / 1024),
-      });
+    img.onerror = () => reject(new Error('No se pudo abrir la fotografía. Prueba otra imagen.'));
     img.src = rawDataUrl;
   });
 }
@@ -208,11 +198,11 @@ function buildSimulatedVisionPayload(req: VisionAnalyzeRequest): RawVisionRespon
   };
 }
 
-export function createAIProvider(): AIProvider {
-  const apiUrl =
+export function createAIProvider(example = false): AIProvider {
+  const apiUrl = isPresentation ? '/api/vision-jurado' :
     (import.meta.env.VITE_VISION_API_URL as string | undefined)?.trim() || '/api/vision';
 
-  if (apiUrl && !['demo', 'test', 'jurado'].includes(import.meta.env.MODE)) {
+  if (apiUrl && !(example && isPresentation) && !['demo', 'test'].includes(import.meta.env.MODE)) {
     return {
       modeName: 'live_backend',
       async analyzeImage(req: VisionAnalyzeRequest): Promise<VisionInspection> {
@@ -234,7 +224,7 @@ export function createAIProvider(): AIProvider {
             imageDataUrl: req.imageDataUrl,
             mode: req.mode,
             consentAccepted: req.consentAccepted,
-            contextHint: req.contextHint,
+            contextHint: isPresentation ? undefined : req.contextHint,
           }),
         });
         if (!response.ok) {
