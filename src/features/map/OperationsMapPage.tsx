@@ -1,6 +1,6 @@
 import { useChain } from '@/chain/context';
-import { summary, today } from '@/chain/model';
-import { Link } from 'react-router-dom';
+import { directionsTo, summary, today } from '@/chain/model';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -11,6 +11,7 @@ import {
   Factory,
   Layers,
   LocateFixed,
+  Navigation,
   MapPin,
   Minus,
   Orbit,
@@ -27,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { Badge } from '@/components/Badge';
-import { Button } from '@/components/Button';
+import { Button, ButtonLink, buttonClasses } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
 import { FloatingDrawer } from '@/components/FloatingDrawer';
 import { SegmentedControl } from '@/components/SegmentedControl';
@@ -52,7 +53,7 @@ import {
   staggerContainer,
 } from '@/lib/motion';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
-import type { MapPointStatus, TerritorialZone, ZoneCategory } from '@/types/domain';
+import type { TerritorialZone, ZoneCategory } from '@/types/domain';
 import { useMapCamera } from './MapCameraContext';
 import {
   LEGEND_ITEMS,
@@ -63,6 +64,8 @@ import {
 } from './mapConstants';
 
 export function OperationsMapPage() {
+  const navigate = useNavigate();
+  const { state } = useLocation();
   const {
     currentRole,
     currentUser,
@@ -70,7 +73,6 @@ export function OperationsMapPage() {
     reports,
     opportunities,
     lots,
-    addReportPoint,
     removeReportPoint,
 
     isDemoMode,
@@ -95,7 +97,6 @@ export function OperationsMapPage() {
     selectZone,
     selectedMarker,
     selectMarker,
-    selectMarkerById,
     pickMode,
     setPickMode,
     draftCoords,
@@ -103,7 +104,6 @@ export function OperationsMapPage() {
     pickCoords,
     applyStage,
     flyToOverview,
-    flyToCoords,
     orbitCoords,
     rotateLeft,
     rotateRight,
@@ -115,18 +115,17 @@ export function OperationsMapPage() {
   const { notify } = useToast();
   const isMobile = useIsMobile();
 
-  // En escritorio el panel de zona / inspector abre por defecto para visibilidad inmediata
-  const [drawerOpen, setDrawerOpen] = useState<boolean>(() => !isMobile);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mapOptionsOpen, setMapOptionsOpen] = useState(false);
+  const lastFocus = useRef<string | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [locating, setLocating] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const prevZoneIdRef = useRef(selectedZoneId);
 
-  // Estado del formulario de punto exacto
   const [draftTitle, setDraftTitle] = useState('');
   const [draftMaterial, setDraftMaterial] = useState('Botellas PET transparentes');
-  const [draftStatus, setDraftStatus] = useState<MapPointStatus>('pendiente');
   const [draftDescription, setDraftDescription] = useState('');
 
   // Abrir drawer automáticamente al seleccionar marcador, marcar punto o tocar una zona en el mapa
@@ -135,13 +134,26 @@ export function OperationsMapPage() {
   }, [selectedMarker, draftCoords]);
 
   useEffect(() => {
+    const requested = state?.focusCollection as string | undefined;
+    if (typeof requested !== 'string' || lastFocus.current === requested) return;
+    if (requested.startsWith('alerta-') && !layers.reports) {
+      toggleLayer('reports');
+      return;
+    }
+    const pin = markers.find((item) => item.id === requested || 'alerta-' + item.id === requested);
+    if (pin) {
+      lastFocus.current = requested;
+      selectMarker(pin);
+    }
+  }, [state, markers, selectMarker, layers.reports, toggleLayer]);
+
+  useEffect(() => {
     if (prevZoneIdRef.current !== selectedZoneId) {
       prevZoneIdRef.current = selectedZoneId;
       setDrawerOpen(true);
     }
   }, [selectedZoneId]);
 
-  // Sincronizar cámara y padding lateral cuando el drawer abre/cierra
   useEffect(() => {
     applyStage({
       mode: 'map',
@@ -161,7 +173,6 @@ export function OperationsMapPage() {
   const resetDraftFields = () => {
     setDraftTitle('');
     setDraftDescription('');
-    setDraftStatus('pendiente');
   };
 
   useEffect(() => {
@@ -199,7 +210,8 @@ export function OperationsMapPage() {
     [selectedZone, buyerRequests, opportunities, reports, lots],
   );
 
-  const { rows } = useChain();
+  const { rows, alerts = [] } = useChain();
+  const chambacu = markers.find((pin) => pin.entityKind === 'collection' && /chambac/i.test(pin.title + ' ' + pin.shortLabel));
   const totals = summary(
     rows,
     rows.filter((e) => ['lote', 'jornada'].includes(e.kind)),
@@ -256,38 +268,17 @@ export function OperationsMapPage() {
       ? (opportunities.find((o) => o.id === selectedMarker.sourceId) ?? null)
       : null;
 
-  const handleSaveDraftPoint = async () => {
+  const handleContinueReport = () => {
     if (!draftCoords) return;
-    const zone = draftZone ?? selectedZone;
-    const created = await addReportPoint({
-      title: draftTitle || `Punto en ${zone?.name ?? 'Cartagena'}`,
+    const reportDraft = {
+      title: draftTitle,
       coords: draftCoords,
-      sectorId: zone?.id ?? 'bocagrande',
-      zoneCategory: zone?.zoneCategory ?? 'playa',
-      declaredMaterial: draftMaterial,
+      material: draftMaterial,
       description: draftDescription,
-      mapStatus: draftStatus,
-    });
-    if (!created) {
-      notify({
-        tone: 'error',
-        title: 'No se guardó el cambio. Verifica tus permisos y vuelve a intentarlo.',
-      });
-      return;
-    }
-
+    };
     setDraftCoords(null);
     setPickMode(false);
-    setDraftTitle('');
-    setDraftDescription('');
-    selectMarkerById(created.id, created.sectorId);
-    flyToCoords(created.coords, 17.2);
-
-    notify({
-      tone: 'success',
-      title: `Punto ${created.code} registrado`,
-      description: `Ubicado en ${zone?.name ?? 'Cartagena'} (${zone?.categoryLabel ?? 'Territorio'}).`,
-    });
+    navigate('/reportes', { state: { reportDraft } });
   };
 
   /** Localización automática por GPS para ubicar la calle exacta en Cartagena. */
@@ -315,7 +306,7 @@ export function OperationsMapPage() {
           notify({
             tone: 'info',
             title: 'Ubicación detectada fuera de Cartagena',
-            description: 'Toca directamente la calle en el mapa 3D para marcar el punto exacto.',
+            description: 'Toca directamente la calle en el mapa para marcar el punto exacto.',
           });
           return;
         }
@@ -349,6 +340,8 @@ export function OperationsMapPage() {
 
   const drawerEyebrow = draftCoords
     ? 'Ubicación seleccionada'
+    : selectedMarker?.entityKind === 'collection'
+      ? selectedMarker.subtitle
     : selectedMarker?.sectorId === 'chain'
       ? selectedMarker.subtitle
       : selectedMarker
@@ -357,7 +350,6 @@ export function OperationsMapPage() {
 
   return (
     <div className="pointer-events-none relative h-[calc(100dvh-var(--size-topbar)-var(--size-bottomnav))] md:h-[calc(100dvh-var(--size-topbar))] w-full overflow-hidden">
-      {/* Cápsulas HUD superiores en cascada */}
       <motion.div
         variants={staggerContainer(STAGGER_HUD)}
         initial="hidden"
@@ -366,8 +358,33 @@ export function OperationsMapPage() {
           drawerOpen ? 'right-3 md:right-[412px]' : 'right-3 md:right-4'
         }`}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Búsqueda */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+          {chambacu && (
+            <Button size="sm" variant="primary" icon={<MapPin className="h-4 w-4" />} onClick={() => selectMarker(chambacu)}>
+              Acopio Chambacú
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant={pickMode ? 'accent' : 'secondary'}
+            icon={<Crosshair className="h-4 w-4" />}
+            onClick={() => { setLayersOpen(false); setPickMode(!pickMode); }}
+          >
+            {pickMode ? 'Cancelar marcado' : 'Marcar punto'}
+          </Button>
+          {alerts.length > 0 && (
+            <ButtonLink to="/mercado#alertas" size="sm">Alertas ({alerts.length})</ButtonLink>
+          )}
+          <Button
+            size="sm"
+            aria-expanded={mapOptionsOpen}
+            icon={<ChevronDown className="h-4 w-4" />}
+            onClick={() => setMapOptionsOpen((open) => !open)}
+          >
+            Opciones
+          </Button>
+        </div>
+        <div className={`${mapOptionsOpen ? 'flex' : 'hidden'} flex-wrap items-center gap-2`}>
           <motion.div variants={hudItem} className="pointer-events-auto relative w-full sm:w-52">
             <div className="tp-hud flex h-11 items-center gap-2 rounded-xl px-3 md:h-10">
               <Search className="h-4 w-4 shrink-0 text-tp-muted" />
@@ -471,7 +488,6 @@ export function OperationsMapPage() {
             )}
           </motion.div>
 
-          {/* Filtros territoriales */}
           <motion.div
             variants={hudItem}
             className="pointer-events-auto max-w-full overflow-x-auto no-scrollbar"
@@ -491,7 +507,6 @@ export function OperationsMapPage() {
             />
           </motion.div>
 
-          {/* Acción principal + Capas (con motor 3D/Canvas integrado para desaturar el HUD) */}
           <motion.div
             variants={hudItem}
             className="pointer-events-auto relative flex flex-wrap items-center gap-2"
@@ -509,18 +524,6 @@ export function OperationsMapPage() {
               onClick={handleAutoLocate}
             >
               {locating ? 'Ubicando...' : 'Localizar'}
-            </Button>
-
-            <Button
-              size="sm"
-              variant={pickMode ? 'accent' : 'primary'}
-              icon={<Crosshair className="h-4 w-4" />}
-              onClick={() => {
-                setLayersOpen(false);
-                setPickMode(!pickMode);
-              }}
-            >
-              {pickMode ? 'Cancelar marcado' : 'Marcar punto'}
             </Button>
 
             <div className="relative">
@@ -562,7 +565,7 @@ export function OperationsMapPage() {
                           label: `Oportunidades (${opportunities.length})`,
                         },
                         { key: 'buyers' as const, label: `Compradores (${buyerRequests.length})` },
-                        { key: 'links' as const, label: 'Rutas Bézier' },
+                        { key: 'links' as const, label: 'Rutas' },
                       ].map((layer) => (
                         <label
                           key={layer.key}
@@ -579,8 +582,8 @@ export function OperationsMapPage() {
                       ))}
                     </div>
 
-                    <div className="mt-3 border-t border-tp-line pt-3">
-                      <p className="tp-eyebrow mb-1.5">Motor gráfico</p>
+                    <div className="mt-3 hidden border-t border-tp-line pt-3 md:block">
+                      <p className="tp-eyebrow mb-1.5">Vista del mapa</p>
                       <div className="grid grid-cols-2 gap-1 rounded-lg border border-tp-line bg-tp-bg p-0.5">
                         <button
                           type="button"
@@ -592,7 +595,7 @@ export function OperationsMapPage() {
                               : 'text-tp-muted hover:text-tp-ink'
                           }`}
                         >
-                          MapLibre 3D
+                          Con relieve
                         </button>
                         <button
                           type="button"
@@ -603,7 +606,7 @@ export function OperationsMapPage() {
                               : 'text-tp-muted hover:text-tp-ink'
                           }`}
                         >
-                          Canvas 2D
+                          Ligera
                         </button>
                       </div>
                     </div>
@@ -649,7 +652,6 @@ export function OperationsMapPage() {
           </motion.div>
         </div>
 
-        {/* Banner activo de modo marcado */}
         <AnimatePresence>
           {pickMode && (
             <motion.div
@@ -661,7 +663,7 @@ export function OperationsMapPage() {
               className="pointer-events-auto inline-flex w-fit items-center gap-2 rounded-xl border border-tp-coral bg-tp-white/95 px-3 py-2 text-xs font-medium text-tp-petrol shadow-hud"
             >
               <Crosshair className="h-4 w-4 text-tp-coral" />
-              <span>Haz clic exactamente donde está el residuo para enfocarlo en 3D</span>
+              <span>Toca el lugar exacto donde está el residuo</span>
               <button
                 type="button"
                 onClick={() => setPickMode(false)}
@@ -675,7 +677,6 @@ export function OperationsMapPage() {
         </AnimatePresence>
       </motion.div>
 
-      {/* Cápsula vertical de cámara */}
       <div
         aria-label="Controles de cámara"
         className={`pointer-events-auto absolute bottom-20 z-20 flex flex-col gap-1 transition-[right] duration-200 md:bottom-4 ${
@@ -689,19 +690,23 @@ export function OperationsMapPage() {
           <CameraBtn onClick={zoomOut} label="Alejar">
             <Minus className="h-4 w-4" />
           </CameraBtn>
-          <CameraBtn onClick={rotateLeft} label="Girar a la izquierda">
-            <RotateCcw className="h-4 w-4" />
-          </CameraBtn>
-          <CameraBtn onClick={rotateRight} label="Girar a la derecha">
-            <RotateCw className="h-4 w-4" />
-          </CameraBtn>
-          <CameraBtn
-            onClick={toggle3D}
-            label={is3D ? 'Cambiar a vista 2D' : 'Cambiar a vista 3D'}
-            active
-          >
-            <span className="tp-num text-xs font-bold">{is3D ? '3D' : '2D'}</span>
-          </CameraBtn>
+          {!isMobile && mapOptionsOpen && (
+            <>
+              <CameraBtn onClick={rotateLeft} label="Girar a la izquierda">
+                <RotateCcw className="h-4 w-4" />
+              </CameraBtn>
+              <CameraBtn onClick={rotateRight} label="Girar a la derecha">
+                <RotateCw className="h-4 w-4" />
+              </CameraBtn>
+              <CameraBtn
+                onClick={toggle3D}
+                label={is3D ? 'Cambiar a vista 2D' : 'Cambiar a vista 3D'}
+                active
+              >
+                <span className="tp-num text-xs font-bold">{is3D ? '3D' : '2D'}</span>
+              </CameraBtn>
+            </>
+          )}
           <CameraBtn
             onClick={handleAutoLocate}
             disabled={locating}
@@ -715,14 +720,12 @@ export function OperationsMapPage() {
         </div>
       </div>
 
-      {/* Cápsula inferior izquierda: Barra rápida de sectores + Leyenda + Atribución OSM + Totales ciudad */}
       <div
         className={`pointer-events-auto absolute bottom-3 left-3 z-20 flex flex-col items-start gap-1.5 transition-[right] duration-200 md:bottom-4 md:left-4 ${
           drawerOpen ? 'right-16 md:right-[464px]' : 'right-16 md:right-16'
         }`}
       >
-        {/* Barra rápida de enfoque por sector (siempre accesible con 1 clic) */}
-        <div className="tp-hud hidden max-w-full items-center gap-1 overflow-x-auto rounded-xl p-1 no-scrollbar sm:flex">
+        <div className={`tp-hud hidden max-w-full items-center gap-1 overflow-x-auto rounded-xl p-1 no-scrollbar ${mapOptionsOpen ? 'sm:flex' : ''}`}>
           <button
             type="button"
             onClick={flyToOverview}
@@ -830,12 +833,12 @@ export function OperationsMapPage() {
             >
               OpenStreetMap contributors
             </a>{' '}
-            · alturas estimadas ({attribution.license})
+            {' '}({attribution.license})
           </span>
           <span aria-hidden="true" className="hidden text-tp-line lg:inline">
             |
           </span>
-          <span className="tp-num hidden lg:inline">
+          <span className={`tp-num hidden ${mapOptionsOpen ? 'lg:inline' : ''}`}>
             Visibles · <strong className="text-tp-ink">{formatKg(totals.managed)}</strong>{' '}
             gestionados · <strong className="text-tp-success">{formatKg(totals.accepted)}</strong>{' '}
             aceptados
@@ -843,7 +846,6 @@ export function OperationsMapPage() {
         </div>
       </div>
 
-      {/* Floating Drawer lateral derecho (escritorio) / Bottom sheet (móvil) */}
       <FloatingDrawer
         open={drawerOpen}
         onClose={() => {
@@ -878,7 +880,6 @@ export function OperationsMapPage() {
         }
       >
         <div className="space-y-5">
-          {/* 1. Formulario de punto exacto con coordenada reconocida */}
           {draftCoords && (
             <div className="tp-surface-estimated space-y-3 p-4">
               <div className="flex items-center justify-between gap-2 text-xs text-tp-muted">
@@ -918,31 +919,16 @@ export function OperationsMapPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="mb-1 block font-medium text-tp-muted">
-                      Residuo observado
-                    </label>
-                    <input
-                      type="text"
-                      value={draftMaterial}
-                      onChange={(e) => setDraftMaterial(e.target.value)}
-                      className="w-full rounded-xl border border-tp-line bg-tp-white px-3 py-2 text-sm text-tp-ink"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-medium text-tp-muted">Estado</label>
-                    <select
-                      value={draftStatus}
-                      onChange={(e) => setDraftStatus(e.target.value as MapPointStatus)}
-                      className="w-full rounded-xl border border-tp-line bg-tp-white px-2.5 py-2 text-sm text-tp-ink"
-                    >
-                      <option value="urgente_riesgo">Urgente / riesgo</option>
-                      <option value="pendiente">Pendiente</option>
-                      <option value="en_recuperacion">En recuperación</option>
-                      <option value="pendiente_validacion">Por validar</option>
-                    </select>
-                  </div>
+                <div>
+                  <label className="mb-1 block font-medium text-tp-muted">
+                    Residuo observado
+                  </label>
+                  <input
+                    type="text"
+                    value={draftMaterial}
+                    onChange={(e) => setDraftMaterial(e.target.value)}
+                    className="w-full rounded-xl border border-tp-line bg-tp-white px-3 py-2 text-sm text-tp-ink"
+                  />
                 </div>
 
                 <div>
@@ -961,9 +947,9 @@ export function OperationsMapPage() {
                     variant="primary"
                     size="sm"
                     className="flex-1"
-                    onClick={handleSaveDraftPoint}
+                    onClick={handleContinueReport}
                   >
-                    Guardar punto exacto
+                    Continuar con la foto
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => setDraftCoords(null)}>
                     Cancelar
@@ -973,8 +959,27 @@ export function OperationsMapPage() {
             </div>
           )}
 
-          {/* 2. Detalle de marcador seleccionado */}
-          {!draftCoords && selectedMarker && (
+          {!draftCoords && selectedMarker?.entityKind === 'collection' && (
+            <div className="space-y-3">
+              <p className="text-sm text-tp-muted">{selectedMarker.description}</p>
+              <div className="flex flex-wrap gap-2">
+                <ButtonLink
+                  to="/mercado"
+                  state={{ center: selectedMarker.sourceId }}
+                  variant="primary"
+                  size="sm"
+                >
+                  Ver plásticos y precios
+                </ButtonLink>
+                <a href={directionsTo(selectedMarker.coords)} target="_blank" rel="noreferrer" className={buttonClasses('secondary', 'sm')}>
+                  <Navigation className="h-4 w-4" />
+                  {selectedMarker.status === 'pendiente_validacion' ? 'Ver referencia en Google Maps' : 'Cómo llegar con Google Maps'}
+                </a>
+              </div>
+            </div>
+          )}
+
+          {!draftCoords && selectedMarker && selectedMarker.entityKind !== 'collection' && (
             <div className="space-y-3 border-b border-tp-line pb-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {selectedMarker.sectorId === 'chain' ? (
@@ -1003,7 +1008,7 @@ export function OperationsMapPage() {
                     icon={<Orbit className="h-3.5 w-3.5" />}
                     onClick={() => orbitCoords(selectedMarker.coords)}
                   >
-                    Sobrevolar 3D
+                    {isMobile ? 'Centrar en el punto' : 'Sobrevolar 3D'}
                   </Button>
                   {(isDemoMode || currentUser.role === 'ADMINISTRADOR') &&
                     selectedMarker.entityKind === 'report' && (
@@ -1109,11 +1114,10 @@ export function OperationsMapPage() {
             </div>
           )}
 
-          {/* 3. Estado vacío si no hay marcador ni borrador */}
           {!draftCoords && !selectedMarker && markers.length === 0 && (
             <EmptyState
               icon={<Crosshair className="h-5 w-5" />}
-              title="Marca un punto exacto en Cartagena 3D"
+              title="Marca un punto exacto en Cartagena"
               description="Activa 'Marcar punto exacto' y haz clic sobre cualquier playa, canal o calle para ubicar residuos y acercar la cámara."
               action={
                 <Button
@@ -1128,7 +1132,6 @@ export function OperationsMapPage() {
             />
           )}
 
-          {/* 4. Panel de Zona en Vivo */}
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -1185,7 +1188,6 @@ export function OperationsMapPage() {
             </div>
           </div>
 
-          {/* 5. Lista rápida de puntos exactos marcados */}
           {markers.length > 0 && (
             <div className="space-y-2 border-t border-tp-line pt-4">
               <div className="flex items-center justify-between">
@@ -1223,7 +1225,6 @@ export function OperationsMapPage() {
             </div>
           )}
 
-          {/* 6. Sectores en móvil (en escritorio ya están siempre visibles en la barra inferior) */}
           <div className="space-y-2 border-t border-tp-line pt-4 sm:hidden">
             <p className="tp-eyebrow">Sectores de Cartagena</p>
             {geoLoading ? (

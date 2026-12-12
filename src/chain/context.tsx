@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { getFirebaseServices } from '@/services/firebase/firebaseConfig';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
-import type { Entry, Person, Data } from './model';
-type Snapshot = { rows: Entry[]; p: Person; demo: boolean };
+import type { Entry, Person, Data, CollectionAlert } from './model';
+type Snapshot = { rows: Entry[]; p: Person; demo: boolean; alerts?: CollectionAlert[] };
 type Store = Snapshot & {
   error: string;
+  loading: boolean;
   reload: () => Promise<void>;
   save: (kind: string, parent: string | null, data: Data) => Promise<void>;
 };
@@ -20,8 +21,12 @@ export async function api(file = '', body?: string) {
     },
     method: body ? 'POST' : 'GET',
     body,
+    signal: AbortSignal.timeout(15_000),
   });
-  if (!res.ok) throw Error((await res.json()).error || 'Servicio no disponible');
+  if (!res.ok) {
+    const payload = await res.json().catch(() => null);
+    throw Error(payload?.error || 'El servicio de operaciones no está disponible.');
+  }
   return res;
 }
 export function ChainProvider({ children }: { children: ReactNode }) {
@@ -31,14 +36,22 @@ export function ChainProvider({ children }: { children: ReactNode }) {
   const org = authProfile?.orgId || '';
   const [snapshot, set] = useState<Snapshot>();
   const [error, err] = useState('');
+  const [loading, setLoading] = useState(true);
+  const request = useRef(0);
   const reload = useCallback(async () => {
+    const current = ++request.current;
     if (!uid) {
       set(undefined);
+      err('');
+      setLoading(false);
       return;
     }
+    setLoading(true);
     try {
       const next: Snapshot = await (await api()).json();
+      if (current !== request.current) return;
       if (
+        !Array.isArray(next.rows) ||
         next.p.uid !== uid ||
         next.p.role !== role ||
         next.p.org !== org ||
@@ -48,8 +61,11 @@ export function ChainProvider({ children }: { children: ReactNode }) {
       set(next);
       err('');
     } catch {
+      if (current !== request.current) return;
       set(undefined);
-      err('No se pudo consultar la API de trazabilidad. Revisa la conexión y la sesión.');
+      err('Las operaciones no están disponibles en este momento.');
+    } finally {
+      if (current === request.current) setLoading(false);
     }
   }, [uid, role, org]);
   useEffect(() => {
@@ -66,6 +82,7 @@ export function ChainProvider({ children }: { children: ReactNode }) {
       value={{
         ...data,
         error,
+        loading,
         reload,
         save: async (kind, parent, data) => {
           await api('', JSON.stringify({ kind, parent, data }));

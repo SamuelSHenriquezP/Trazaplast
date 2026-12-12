@@ -67,6 +67,7 @@ export interface NewReportPointInput {
   photoConsent?: boolean;
   aiInspectionId?: string;
   aiSummary?: string;
+  aiMaterial?: string;
   aiRecommendation?: string;
   aiSimulated?: boolean;
 }
@@ -589,11 +590,12 @@ export function DemoRepositoryProvider({ children }: { children: ReactNode }) {
         reportStatus: input.aiInspectionId ? 'pendiente_revision' : 'reportado',
         aiInspectionId: input.aiInspectionId,
         aiSummary: input.aiSummary,
+        aiMaterial: input.aiMaterial,
         aiRecommendation: input.aiRecommendation,
         aiSimulated: input.aiSimulated,
         reportedBy: stateRef.current.currentUser.displayName,
         reportedAt: new Date().toISOString(),
-        isDemo: !firebaseLive,
+        isDemo: !firebaseLive || import.meta.env.MODE === 'demo',
       };
 
       if (firebaseLive && input.photoDataUrl) {

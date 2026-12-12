@@ -1,70 +1,170 @@
-# Trazaplastic · Economía Circular Trazable en Cartagena de Indias
+# Trazaplastic · Mercado y recuperación de plásticos en Cartagena
 
-Trazaplastic separa el abastecimiento comercial de la recuperación ambiental en Cartagena. Usa React, Vite, Tailwind, Firebase Authentication, Firestore para perfiles, reportes, trazabilidad y evidencias.
+**[Abrir la aplicación](https://trazaplast.web.app/)** · [Mercado y acopio](https://trazaplast.web.app/mercado) · [Mapa](https://trazaplast.web.app/mapa) · [Cámara y reportes](https://trazaplast.web.app/reportes) · [Video de demostración](docs/Demo-Trazaplastic.mp4)
 
-[Guía de flujos, cuentas simuladas y despliegue](docs/OPERACION.md) · [Video de la demo](docs/Demo-Trazaplastic.mp4)
+Trazaplastic conecta a quienes encuentran, recuperan y compran plástico en Cartagena de Indias. Un ciudadano puede reportar una acumulación con foto y ubicación. Un recolector puede consultar alertas y encontrar el centro de acopio. El centro publica materiales por kilogramo y las empresas envían pedidos. La plataforma también registra el recorrido de los lotes, las evidencias de entrega, los costos y las jornadas ambientales.
 
-## Requisitos previos
+## Primeros pasos
 
-- **Node.js 24+** y **npm 10+**
+1. Abre [Trazaplastic](https://trazaplast.web.app/), pulsa **Regístrate**, crea una contraseña de al menos ocho caracteres y verifica tu correo.
+2. Inicia sesión. La cuenta comienza como ciudadano. En **Organizaciones** puedes solicitar una vinculación operativa y presentar los soportes.
+3. En **Cámara y reportes**, pulsa **Abrir cámara** y **Tomar foto**. Autoriza la ubicación si estás junto al material. También puedes elegir una imagen o indicar la ubicación manualmente.
+4. Autoriza el análisis y pulsa **Analizar foto**. Revisa los objetos señalados sobre la foto, el material sugerido y las advertencias. Confirma la ubicación antes de enviar.
+5. Abre **Mercado y acopio** para consultar el catálogo o **Mapa** para localizar el punto de Chambacú. Los permisos de tu cuenta determinan las acciones disponibles.
 
-## Instalación y acceso
+### Chambacú y la primera publicación
 
-Copia `.env.example` a `.env.local` y configura los valores web del proyecto Firebase. Ejecuta `npm ci` y `npm ci --prefix functions`. Inicia `npm run api` y `npm run dev` en dos terminales. Abre http://localhost:5173/dashboard. Con la configuración web de Firebase se exige una sesión real y los eventos se comparten a través de Firestore. Configura credenciales de aplicación de Google en el servidor. La demo tiene cuentas y datos aislados.
+El marcador inicial identifica el **sector de Chambacú**. Su posición, 10.4266, −75.5401, se aproxima a una referencia del [Concejo Distrital de Cartagena, página 23](https://concejodistritaldecartagena.gov.co/wp-content/uploads/2024/05/2DO-DEBATE-P.A.-015-DE-2024V-VIGENCIAS-FUTURAS-ORDINARIAS.pdf#page=23). La dirección de recepción debe confirmarla el centro. Mientras falte el registro, la aplicación indica que es una referencia y muestra un catálogo ilustrativo sin admitir compras sobre esos ejemplos.
 
-- En Authentication habilita correo y contraseña, protección contra enumeración de correos y una política de contraseñas de al menos 12 caracteres. Mantén desactivado el acceso anónimo.
-- Las cuentas verificadas crean su propio perfil de ciudadano. Para autorizar un rol operativo, verifica la identidad y actualiza el campo `role` de `users/{uid}` desde la consola administrativa. Los roles admitidos son CIUDADANO, GENERADOR, ALIADO, RECUPERADOR, GESTOR, COMPRADOR y ADMINISTRADOR. Para suspender el acceso cambia `active` a `false`, deshabilita la cuenta y revoca las sesiones. Conserva el perfil suspendido.
-- GitHub es opcional. Registra una OAuth App con la URL de retorno que muestra Authentication, por ejemplo `https://trazaplast.firebaseapp.com/__/auth/handler`. Guarda Client ID y Client Secret en el proveedor GitHub de Firebase. No uses el secreto en variables VITE. Habilita el botón con `VITE_GITHUB_AUTH_ENABLED=true` y reinicia Vite. Autoriza el dominio de la aplicación en Authentication.
-- Solo la portada y los enlaces anteriores con un token público son públicos. La consulta por código corto requiere sesión y permisos operativos.
+Para habilitar pedidos reales, el gestor responsable abre **Mercado y acopio → Registrar un centro de acopio**, indica el nombre y el sector, e introduce la latitud y longitud verificadas de la entrada. Para que el mapa destaque el centro, incluye Chambacú en el nombre o el sector. Luego selecciona el centro y publica el material, la presentación, los kilos disponibles y el precio por kg en pesos colombianos. Google Maps usará las coordenadas registradas como destino.
 
-## Scripts disponibles
+### Cómo funciona un pedido
 
-- `npm run dev` — servidor de desarrollo Vite
-- `npm run typecheck` — comprobación estricta de tipos TypeScript (`tsc --noEmit`)
-- `npm run test` — ejecución de pruebas automatizadas con Vitest
-- `npm run build` — compilación de producción (`dist/`)
+| Participante | Acción | Resultado |
+| --- | --- | --- |
+| Gestor del centro | Publica PET, PEAD, PP u otro material | El catálogo muestra kg disponibles y precio en COP/kg |
+| Empresa compradora | Elige el centro, indica la cantidad y pulsa **Hacer pedido** | El servidor aplica el precio publicado y reserva la cantidad |
+| Gestor o administrador | Abre **Pedidos recibidos** y acepta o rechaza | La aceptación mantiene la reserva. El rechazo devuelve los kg al catálogo |
+| Empresa compradora | Consulta **Pedidos enviados** | Ve el número de pedido, el total y la decisión |
+| Recolector | Selecciona el centro en el mapa y abre Google Maps | Puede planear la ruta de entrega |
 
-## Configuración segura de Gemini API (TRAZAPLAST Vision en servidor)
+La bandeja se actualiza al regresar a la ventana, con **Actualizar pedidos** y cada 30 segundos mientras la vista de pedidos está activa. El pedido registra una solicitud comercial. El pago, el pesaje, la recepción y la transformación requieren sus propios registros. Una reserva no acredita una entrega.
 
-La clave de Gemini **jamás** se expone en el frontend (`VITE_*`). El análisis visual real corre en `functions/src/visionService.ts`:
+## Acceso y responsabilidades
 
-1. Copia `.env.example` a `.env` (para frontend) y define las variables de servidor en tu entorno de `functions/`:
-   - `GEMINI_API_KEY`: clave secreta de Google AI Studio / Vertex
-   - `GEMINI_VISION_MODEL`: por defecto `gemini-2.5-flash`
-   - `TRAZAPLASTIC_FUNCTIONS_SERVE=true` y `PORT=8787` (si lo levantas como servicio HTTP local)
-2. La aplicación llama a `/api/vision` en el mismo origen. Mantén `GEMINI_API_KEY` en el entorno privado del servidor.
-3. **Regla de honestidad:** si `VITE_VISION_API_URL` está configurada y el servicio real falla, la aplicación muestra un error claro y **nunca** sustituye silenciosamente el análisis real por una simulación.
+| Rol | Funciones principales |
+| --- | --- |
+| `CIUDADANO` | Reportar, revisar sus puntos y consultar el mercado |
+| `GENERADOR` | Registrar fuentes, acuerdos de origen y disponibilidad |
+| `RECUPERADOR` | Consultar alertas, localizar acopios, clasificar, crear lotes y ofertar |
+| `GESTOR` | Gestionar su centro y catálogo, responder pedidos, ejecutar jornadas y despachos |
+| `COMPRADOR` | Consultar alertas, pedir material, publicar requisitos, recibir y documentar transformación |
+| `ALIADO` | Participar en la programación y seguimiento de jornadas ambientales |
+| `ADMINISTRADOR` | Revisar vinculaciones, acceder a los módulos y consultar las distintas vistas del mercado |
 
-## Reglas de seguridad de Firebase
+El administrador puede cambiar la vista del menú y comparar las perspectivas de empresa, centro o recolector. Las operaciones conservan la identidad de quien las ejecuta. El selector no concede roles a otras cuentas.
 
-- `firestore.rules`: control de acceso por roles (`CIUDADANO`, `GENERADOR`, `ALIADO`, `RECUPERADOR`, `GESTOR`, `COMPRADOR`, `ADMINISTRADOR`), pasaportes públicos solo por token sin listado, preservación de la salida original de IA y bloqueo de confirmación de aprovechamiento sin evidencia adjunta.
-- `storage.rules`: validación de tipo MIME (`image/jpeg|png|webp`, `application/pdf`) y límites de tamaño (`8 MB` / `10 MB`).
+El primer administrador lo designa un responsable del proyecto en Firestore. Debe comprobar el UID de una cuenta verificada y establecer `role` en `ADMINISTRADOR` en el documento `users/{uid}` correspondiente. Las demás vinculaciones se tramitan en **Organizaciones**. Para suspender un acceso, establece `active=false`, deshabilita la cuenta en Authentication y revoca las sesiones.
 
-## Pruebas de transacciones y Vision
+La portada y los pasaportes históricos con un token público válido pueden consultarse sin sesión. Los módulos operativos requieren una cuenta verificada y activa. La API vuelve a validar la identidad, el rol y la relación con cada registro.
 
-Para ejecutar el backend usa Node.js 22 y ejecuta `npm ci --prefix functions`. La función HTTP `vision` exige un token de Firebase Auth y el secreto de servidor `GEMINI_API_KEY`. Configura `VITE_VISION_API_URL` únicamente con la URL del servicio de confianza del proyecto. El servidor local exige la misma autenticación. La función guarda la respuesta validada en Firestore sin incluir la foto. Las revisiones humanas se guardan aparte de la salida original.
+## Cámara, ubicación y privacidad
 
-Para probar las reglas sin tocar datos reales inicia el emulador de Firestore desde la raíz con Firebase CLI y el proyecto de prueba.
+- El navegador solicita acceso a la cámara al abrirla. Al capturar la foto se detiene la cámara y se solicita la ubicación. Si el GPS no está disponible, se puede elegir un sector, usar el punto marcado en el mapa o escribir coordenadas.
+- Se admiten fotos JPEG, PNG y WebP de hasta 8 MB. El navegador las adapta a un máximo de 1280 píxeles en el lado mayor antes del análisis.
+- Vision requiere consentimiento. El servidor valida la respuesta de Gemini y guarda la inspección por separado de la foto. El reporte incorpora la ruta de la evidencia en Cloud Storage y queda pendiente de revisión.
+- Una foto insuficiente o sin hallazgos de plástico impide continuar desde el formulario. Las señales de riesgo requieren revisión. La identificación visual es orientativa. El peso y la composición requieren verificación en campo.
+- Las alertas compartidas muestran el material, el riesgo y coordenadas redondeadas a tres decimales. La API comprueba la inspección, el consentimiento y la autoría antes de compartir una alerta de producción. Las fotos y los datos del informante quedan fuera de la alerta.
+- En Android, abre la [versión web](https://trazaplast.web.app/) en Chrome y elige **Instalar aplicación** o **Añadir a pantalla de inicio**. La aplicación necesita conexión. La cámara y el GPS requieren HTTPS o un entorno local de confianza.
 
-```powershell
-firebase emulators:start --only auth,firestore --project demo-trazaplast
+## Desarrollo local
+
+Instala Node.js 24, npm 10 o superior y Java 21 para los emuladores. La función de producción usa Node.js 22. Ejecuta desde la raíz del repositorio.
+
+```sh
+git clone https://github.com/SamuelSHenriquezP/Trazaplast.git
+cd Trazaplast
+npm ci
+npm ci --prefix functions
 ```
 
-En otra terminal usa el puerto que indique el emulador y ejecuta ambas suites.
+### Demostración aislada
+
+La demo usa el proyecto local `demo-trazaplast`, emuladores de Firebase y análisis simulado. Funciona sin credenciales de producción. Abre tres terminales y ejecuta los bloques en orden.
+
+**Terminal 1 · Autenticación, base de datos y archivos**
+
+```sh
+npx firebase-tools emulators:start --only auth,firestore,storage --project demo-trazaplast
+```
+
+**Terminal 2 · Cuentas, catálogo y API**
+
+```sh
+npm run seed:demo
+npm run api:demo
+```
+
+**Terminal 3 · Aplicación**
+
+```sh
+npm run dev
+```
+
+Abre [localhost:5173](http://localhost:5173/). Usa dos perfiles de navegador para probar la entrega del pedido. Entra como `comprador@demo.test` en uno y `gestor@demo.test` en el otro. Ambas cuentas usan `DemoLocal2026!` exclusivamente en los emuladores. Prueba un pedido de 2 kg de PET a 1.500 COP/kg. Comprueba que el total sea 3.000 COP, que la disponibilidad disminuya en 2 kg y que un rechazo restaure la cantidad. Después prueba con `recuperador@demo.test` para consultar las alertas y la ruta.
+
+La [guía de operación](docs/OPERACION.md) incluye las siete cuentas, los casos de entrega, las diferencias de pesaje y el balance financiero. Al reiniciar emuladores sin persistencia, vuelve a ejecutar la semilla y reinicia la API.
+
+### Desarrollo conectado a Firebase
+
+1. Copia [`.env.example`](.env.example) en `.env.local` y completa los valores web del proyecto de desarrollo. Usa un proyecto aislado para pruebas que escriban datos.
+2. Habilita correo y contraseña en Authentication, autoriza el dominio e inicializa Firestore y Storage. Configura credenciales de aplicación para el servidor fuera del repositorio.
+3. Ejecuta `npm run api` y `npm run dev:real` en terminales distintas. Abre [localhost:5175](http://localhost:5175/). Las operaciones de este modo escriben en el proyecto configurado.
+4. Para el proveedor opcional GitHub, configura OAuth en Firebase Authentication y registra la URL de retorno indicada por Firebase. Activa el botón con `VITE_GITHUB_AUTH_ENABLED=true` solo después de configurar el proveedor.
+
+| Configuración | Uso |
+| --- | --- |
+| `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` | Identificación pública del proyecto web |
+| `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID` | Bucket, remitente e identidad de la app web |
+| `VITE_VISION_API_URL` | URL HTTPS de la función en producción. En desarrollo local, si se deja vacía, Vite redirige `/api/vision` al servidor local |
+| `GEMINI_API_KEY` | Secreto exclusivo del servidor. En producción lo administra Secret Manager |
+| `GEMINI_VISION_MODEL` y `GEMINI_VISION_FALLBACK_MODELS` | Modelo principal y alternativas para Vision |
+| `TRAZAPLAST_VISION_SERVICE_ACCOUNT` y `ALLOWED_ORIGIN` | Cuenta de ejecución y origen permitido de la función |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Ruta opcional a credenciales locales del servidor |
+
+Todo valor `VITE_*` se incorpora al cliente. Mantén contraseñas, claves privadas y tokens fuera de esas variables y del repositorio.
+
+## Arquitectura y tecnologías
+
+| Capa | Herramientas y código |
+| --- | --- |
+| Interfaz | React, TypeScript, Vite, React Router, Tailwind CSS, Motion y Lucide en [src/app](src/app) y [src/features](src/features) |
+| Mapa | MapLibre GL y WebGL en escritorio, Canvas 2D y datos reducidos en móvil. [Código del mapa](src/features/map) y [atribución de OpenStreetMap](https://www.openstreetmap.org/copyright) |
+| Identidad y datos | Firebase Authentication, Firestore y Cloud Storage. [Servicios](src/services/firebase), [reglas de Firestore](firestore.rules), [reglas de Storage](storage.rules) e [índices](firestore.indexes.json) |
+| Operaciones | Node.js y Firebase Admin en Cloud Run. [API](server/api.mjs), [transacciones](server/firestore.mjs) y [reglas de negocio](src/chain/model.ts) |
+| Análisis visual | Cloud Functions, Gemini y Zod. [Función HTTP](functions/src/index.ts), [análisis](functions/src/visionService.ts) y [validación del cliente](src/domain/vision/visionSchema.ts) |
+| Informes y trazabilidad | Recharts, jsPDF y QRCode para gráficos, informes y códigos de lotes |
+| Publicación y pruebas | Firebase Hosting, Docker, Cloud Build, Vitest, Testing Library y pruebas de Node.js |
+
+Firebase Hosting sirve `dist/` y dirige `/api/chain` a Cloud Run. El cliente lee las operaciones con `GET /api/chain`, crea eventos con `POST /api/chain` y solicita una evidencia autorizada con `GET /api/chain/{id}`. Firestore conserva los eventos en `chainEvents` y sus evidencias privadas en `chainPhotos`. Las reservas y decisiones se validan en transacciones. La función Vision tiene su propia URL y comprueba el token de Firebase antes de analizar imágenes.
+
+## Pruebas y compilación
+
+Con los emuladores activos, usa una terminal de PowerShell separada para incluir las pruebas de integración.
 
 ```powershell
 $env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8790'
 $env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
+npm run typecheck
 npm test
 npm --prefix functions test
+npm run build
 ```
 
-Las pruebas de integración se omiten sin emulador. El test de Vision sustituye las respuestas de Gemini y la validación del token por datos de prueba.
+Sin los emuladores se omiten las pruebas que los requieren. Las pruebas automatizadas de Vision usan respuestas controladas. Para comprobar el servicio publicado, prueba también con una cuenta verificada e imagen de ensayo. `npm run test:watch` activa el modo continuo, `npm run extract:map` regenera la cartografía a partir de `ReLoop_Cartagena_3D.html` y `npm run preview` sirve la compilación local.
 
-## Documentación técnica
+## Despliegue
 
-- [docs/SPEC.md](docs/SPEC.md) — Especificación funcional y de seguridad
-- [docs/RETO_COMERCIAL.md](docs/RETO_COMERCIAL.md) — Lógica comercial y de ingresos
-- [docs/UI_UX_DESIGN.md](docs/UI_UX_DESIGN.md) y [docs/UI_CONTRACT.md](docs/UI_CONTRACT.md) — Sistema visual y tokens
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Arquitectura y shells espaciales
-- [docs/CHECKLIST.md](docs/CHECKLIST.md) — Checklist de aceptación para el jurado
+Sigue la [guía de despliegue paso a paso](docs/OPERACION.md#despliegue) para configurar IAM, reglas, índices, Secret Manager, Cloud Run, Vision y Hosting. El proyecto publicado es `trazaplast` y la región de los servicios es `us-central1`. Con los servicios ya configurados, para publicar solo la interfaz usa una terminal limpia con la configuración web de producción.
+
+```powershell
+$env:VITE_VISION_API_URL = 'https://us-central1-trazaplast.cloudfunctions.net/vision'
+npm run build
+npx firebase-tools deploy --project trazaplast --only hosting
+```
+
+Comprueba la portada y las rutas directas `/mercado`, `/mapa` y `/reportes`. Sin sesión, la API de operaciones debe responder `403` y un POST a Vision debe responder `401`. Tras iniciar sesión, comprueba que aparecen el catálogo autorizado y el formulario de reporte. En la demo valida el ciclo de pedido con dos cuentas distintas.
+
+### Resolución de problemas
+
+| Síntoma | Qué comprobar |
+| --- | --- |
+| Operaciones sin conexión | En demo revisa los puertos 9099, 8790, 9199 y 5186. En desarrollo real revisa el 5185. En producción revisa la ruta de Hosting, Cloud Run y el perfil activo |
+| No aparece **Hacer pedido** | Verifica que sea una cuenta de empresa o administrador y que haya un producto registrado con existencias |
+| La cámara o el GPS no responden | Revisa los permisos del sitio, el contexto HTTPS y la disponibilidad del dispositivo. Puedes subir una imagen y seleccionar el sector |
+| Vision no completa el análisis | Comprueba el consentimiento, la sesión, el origen permitido, el secreto y la disponibilidad de los modelos. La versión real muestra el error sin sustituir el análisis por una simulación |
+| No aparece el rol solicitado | Revisa la verificación de correo, la aprobación de la organización y la asignación del UID |
+
+## Documentación adicional
+
+[Operación y despliegue](docs/OPERACION.md) · [Especificación](docs/SPEC.md) · [Arquitectura](docs/ARCHITECTURE.md) · [Modelo comercial](docs/RETO_COMERCIAL.md) · [Diseño](docs/UI_UX_DESIGN.md) · [Contrato de interfaz](docs/UI_CONTRACT.md) · [Lista de comprobación](docs/CHECKLIST.md)

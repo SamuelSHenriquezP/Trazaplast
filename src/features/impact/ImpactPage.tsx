@@ -100,7 +100,6 @@ export function ImpactPage() {
         }
       />
 
-      {/* Filtros */}
       <Card className="grid gap-3 md:grid-cols-4 text-xs">
         <div>
           <label className="mb-1 block font-medium text-tp-muted">Rango de fecha</label>
@@ -160,7 +159,6 @@ export function ImpactPage() {
         </div>
       </Card>
 
-      {/* KPIs principales separados por veracidad */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           label="Material recuperado (declarado)"
@@ -196,7 +194,6 @@ export function ImpactPage() {
         />
       </div>
 
-      {/* KPIs operativos secundarios */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="flex items-center justify-between text-xs">
           <div>
@@ -236,7 +233,6 @@ export function ImpactPage() {
         </Card>
       </div>
 
-      {/* Gráficas Recharts */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="space-y-3">
           <div className="flex items-center justify-between">
@@ -307,7 +303,6 @@ export function ImpactPage() {
         </Card>
       </div>
 
-      {/* Distribución de materiales + Simulación económica transparente */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="space-y-3">
           <h2 className="text-sm font-bold text-tp-ink">Distribución por material</h2>
@@ -389,7 +384,6 @@ export function ImpactPage() {
         </Card>
       </div>
 
-      {/* Arquitectura preparada: 9 herramientas del Asistente Operativo (SPEC Sección 16) */}
       <Card className="space-y-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   MapPin,
   QrCode,
+  ShoppingBag,
   Store,
   User,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import { TruthBadge } from '@/components/TruthBadge';
 import { AuthModal } from '@/features/auth/AuthModal';
 import { LAYOUT_IDS, SPRING_TACTILE } from '@/lib/motion';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
+import type { UserRole } from '@/types/domain';
 
 const icons = [
   LayoutDashboard,
@@ -33,6 +35,7 @@ const icons = [
   Camera,
   Layers,
   Store,
+  ShoppingBag,
   QrCode,
   Layers,
   Globe2,
@@ -63,10 +66,27 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { currentUser, currentRole, isFirebaseLive, authProfile } = useDemoRepository();
   const [profileOpen, setProfileOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [roleView, setRoleView] = useState<UserRole>('ADMINISTRADOR');
+  const navRole = authProfile?.role === 'ADMINISTRADOR' ? roleView : currentRole;
 
   const isMapCanvas = pathname === '/mapa';
 
   const sectionTitle = ROUTE_TITLES[pathname] ?? 'Operaciones · Cartagena';
+  const roleViewPicker = authProfile?.role === 'ADMINISTRADOR' && (
+    <label className="block text-xs font-medium">
+      Vista del menú
+      <select
+        className="mt-1 min-h-9 w-full rounded-lg border border-tp-line bg-tp-white px-2 text-tp-petrol"
+        value={roleView}
+        onChange={(event) => setRoleView(event.target.value as UserRole)}
+      >
+        <option value="ADMINISTRADOR">Todos los módulos</option>
+        {Object.entries(ROLE_LABELS).filter(([role]) => role !== 'ADMINISTRADOR').map(([role, label]) => (
+          <option key={role} value={role}>{label}</option>
+        ))}
+      </select>
+    </label>
+  );
 
   return (
     <div
@@ -74,7 +94,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         isMapCanvas ? 'pointer-events-none' : 'bg-tp-bg'
       }`}
     >
-      {/* Sidebar fija de 240px en escritorio */}
       <aside
         aria-label="Navegación operativa"
         className="pointer-events-auto fixed inset-y-0 left-0 z-40 hidden w-[var(--size-sidebar)] flex-col justify-between overflow-y-auto border-r border-white/10 bg-tp-petrol text-tp-bg md:flex"
@@ -87,6 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <nav className="mt-4 flex flex-col gap-5 px-3" aria-label="Módulos principales">
+            {roleViewPicker}
             {SIDEBAR_GROUPS.filter(
               (group) => currentRole !== 'CIUDADANO' || group.label === 'Operación',
             ).map((group) => (
@@ -96,7 +116,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </p>
                 <div className="flex flex-col gap-0.5">
                   {group.items
-                    .filter((item) => allowed(item.roles, currentRole))
+                    .filter((item) => allowed(item.roles, navRole))
                     .map((item) => {
                       const Icon = item.icon;
                       return (
@@ -160,7 +180,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      {/* Barra superior compacta (56px) */}
       <header className="pointer-events-auto fixed top-0 right-0 left-0 z-30 flex h-[var(--size-topbar)] items-center justify-between gap-3 border-b border-tp-line bg-tp-white/92 px-4 backdrop-blur-md md:left-[var(--size-sidebar)] md:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
           <Link to="/" className="md:hidden" aria-label="Trazaplastic inicio">
@@ -186,7 +205,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <User className="h-3.5 w-3.5 text-tp-ocean" />
             <span className="hidden sm:inline">
-              {authProfile ? authProfile.displayName : 'Cuenta Firebase'}
+              {authProfile ? authProfile.displayName : 'Mi cuenta'}
             </span>
           </button>
           <TruthBadge
@@ -204,18 +223,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {/* Área de contenido (con Auth Guard en vivo cuando Firebase está configurado) */}
       <main
         className={`flex-1 pt-[var(--size-topbar)] md:pl-[var(--size-sidebar)] ${
           isMapCanvas
-            ? 'h-screen overflow-hidden pb-[calc(var(--size-bottomnav)+env(safe-area-inset-bottom))] md:pb-0'
+            ? 'h-dvh overflow-hidden pb-[calc(var(--size-bottomnav)+env(safe-area-inset-bottom))] md:h-screen md:pb-0'
             : 'pb-[calc(var(--size-bottomnav)+env(safe-area-inset-bottom)+1.5rem)] md:pb-8'
         }`}
       >
         {!isMapCanvas && (
           <nav className="flex gap-2 overflow-x-auto p-3 md:hidden">
             {SIDEBAR_GROUPS[0]!.items
-              .filter((i) => allowed(i.roles, currentRole))
+              .filter((i) => allowed(i.roles, navRole))
               .map((i) => (
                 <Link
                   className="shrink-0 rounded-full bg-white px-3 py-2 text-xs text-tp-petrol"
@@ -230,7 +248,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      {/* Barra inferior fija móvil (5 accesos: Inicio, Mapa, Escanear, Mis registros, Perfil) */}
       <nav
         aria-label="Navegación móvil"
         className="pb-safe pointer-events-auto fixed inset-x-0 bottom-0 z-40 border-t border-tp-line bg-tp-white/95 backdrop-blur-md md:hidden"
@@ -239,7 +256,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <MobileNavItem to="/dashboard" label="Inicio" icon={Home} />
           <MobileNavItem to="/mapa" label="Mapa" icon={Globe2} />
 
-          {/* Botón central protagonista: Escanear (56px, Naranja coral) */}
           <div className="flex justify-center">
             <Link
               to="/reportes"
@@ -271,9 +287,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </nav>
 
-      {/* Modal de Perfil móvil */}
       <Modal open={profileOpen} onClose={() => setProfileOpen(false)} title="Perfil operativo">
         <div className="space-y-4">
+          {roleViewPicker}
           <div className="tp-surface-estimated p-4">
             <div className="flex items-center justify-between gap-2">
               <p className="tp-eyebrow">Rol activo</p>

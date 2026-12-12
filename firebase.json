@@ -30,6 +30,20 @@
     ],
     "rewrites": [
       {
+        "source": "/api/chain",
+        "run": {
+          "serviceId": "trazaplast-api",
+          "region": "us-central1"
+        }
+      },
+      {
+        "source": "/api/chain/**",
+        "run": {
+          "serviceId": "trazaplast-api",
+          "region": "us-central1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

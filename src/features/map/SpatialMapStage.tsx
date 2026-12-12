@@ -1,20 +1,23 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useIsMobile } from '@/hooks/useMediaQuery';
 import { veilTransition } from '@/lib/motion';
 import { CartagenaCanvasFallback } from './CartagenaCanvasFallback';
+import type { MapMarkerItem } from '@/types/domain';
 
 import { useMapCamera } from './MapCameraContext';
 
 const MapLibreCartagena3D = lazy(() =>
   import('./MapLibreCartagena3D').then((m) => ({ default: m.MapLibreCartagena3D })),
 );
+const NO_MARKERS: MapMarkerItem[] = [];
 
 /**
  * Escenario espacial 3D persistente.
  * Vive montado a nivel de aplicación (fijo detrás de las rutas) para que el contexto
  * WebGL de MapLibre 3D y el fallback Canvas 2D nunca se desmonten ni parpadeen al navegar.
  */
-export function SpatialMapStage() {
+export function SpatialMapStage({ allowOperations }: { allowOperations: boolean }) {
   const {
     controllerRef,
     engine,
@@ -35,27 +38,10 @@ export function SpatialMapStage() {
     ready,
   } = useMapCamera();
 
-  const isInteractive = stageMode === 'map';
+  const isMobile = useIsMobile();
+  const isInteractive = allowOperations && stageMode === 'map';
   const showVeil = stageMode === 'veiled';
-  const showLabels = stageMode === 'map';
-
-  // Parallax orgánico de cámara al cursor en la portada (desactivado en otras vistas)
-  useEffect(() => {
-    if (stageMode !== 'landing') {
-      controllerRef.current?.setPointerOffset(0, 0);
-      return;
-    }
-    const onPointerMove = (e: PointerEvent) => {
-      const nx = (e.clientX / window.innerWidth) * 2 - 1;
-      const ny = (e.clientY / window.innerHeight) * 2 - 1;
-      controllerRef.current?.setPointerOffset(nx, ny);
-    };
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-    return () => {
-      window.removeEventListener('pointermove', onPointerMove);
-      controllerRef.current?.setPointerOffset(0, 0);
-    };
-  }, [stageMode, controllerRef]);
+  const showLabels = isInteractive;
 
   return (
     <div
@@ -68,13 +54,13 @@ export function SpatialMapStage() {
         <Suspense fallback={null}>
           <MapLibreCartagena3D
             ref={controllerRef}
-            markers={markers}
-            selectedMarkerId={selectedMarkerId}
-            draftCoords={draftCoords}
-            pickMode={pickMode && stageMode === 'map'}
+            markers={isInteractive ? markers : NO_MARKERS}
+            selectedMarkerId={isInteractive ? selectedMarkerId : null}
+            draftCoords={isInteractive ? draftCoords : null}
+            pickMode={pickMode && isInteractive}
             selectedZoneId={selectedZoneId}
             activeCategory={activeCategory}
-            showLinks={layers.links}
+            showLinks={isInteractive && layers.links}
             showLabels={showLabels}
             onSelectMarker={selectMarker}
             onSelectZoneId={selectZoneById}
@@ -86,12 +72,14 @@ export function SpatialMapStage() {
         </Suspense>
       ) : (
         <CartagenaCanvasFallback
+          key={isMobile ? 'mobile' : 'desktop'}
+          mobile={isMobile}
           ref={controllerRef}
-          markers={markers}
-          selectedMarkerId={selectedMarkerId}
-          draftCoords={draftCoords}
-          pickMode={pickMode && stageMode === 'map'}
-          showLinks={layers.links}
+          markers={isInteractive ? markers : NO_MARKERS}
+          selectedMarkerId={isInteractive ? selectedMarkerId : null}
+          draftCoords={isInteractive ? draftCoords : null}
+          pickMode={pickMode && isInteractive}
+          showLinks={isInteractive && layers.links}
           showLabels={showLabels}
           onSelectMarker={selectMarker}
           onPickCoords={pickCoords}
@@ -100,9 +88,8 @@ export function SpatialMapStage() {
         />
       )}
 
-      {/* Atmósfera costera y viñeta cinematográfica en portada (legibilidad sin adornos pesados) */}
       <AnimatePresence>
-        {stageMode === 'landing' && (
+        {!isMobile && stageMode === 'landing' && (
           <motion.div
             key="landing-atmosphere"
             initial={{ opacity: 0 }}
@@ -119,10 +106,9 @@ export function SpatialMapStage() {
         )}
       </AnimatePresence>
 
-      {/* Retícula cartográfica técnica ultra-sutil sobre el escenario 3D */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-[0.035]"
+        className="pointer-events-none absolute inset-0 hidden opacity-[0.035] md:block"
         style={{
           backgroundImage:
             'linear-gradient(to right, rgba(217,232,235,0.6) 1px, transparent 1px), linear-gradient(to bottom, rgba(217,232,235,0.6) 1px, transparent 1px)',
@@ -130,7 +116,6 @@ export function SpatialMapStage() {
         }}
       />
 
-      {/* Indicador discreto de carga inicial */}
       <AnimatePresence>
         {!ready && (
           <motion.div
@@ -140,19 +125,18 @@ export function SpatialMapStage() {
             className="pointer-events-none absolute inset-0 flex items-center justify-center bg-tp-petrol/40 backdrop-blur-[2px]"
           >
             <span className="tp-hud rounded-xl px-4 py-2 text-xs font-medium text-tp-ink">
-              Cargando cartografía 3D de Cartagena...
+              Cargando mapa de Cartagena…
             </span>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Velo translúcido para vistas operativas sin mapa protagonista */}
       <AnimatePresence>
         {showVeil && (
           <motion.div
             key="stage-veil"
             {...veilTransition}
-            className="pointer-events-none absolute inset-0 bg-tp-bg/94 backdrop-blur-md"
+            className="pointer-events-none absolute inset-0 bg-tp-bg md:bg-tp-bg/94 md:backdrop-blur-md"
           />
         )}
       </AnimatePresence>

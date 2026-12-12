@@ -76,7 +76,6 @@ export function StagePreviewMock({ stageId }: { stageId: string }) {
           </span>
         </div>
 
-        {/* Visor minimalista con esquinas técnicas y línea de escaneo */}
         <div className="relative rounded-xl border border-white/15 bg-black/25 p-4">
           <span className="absolute top-2 left-2 h-3 w-3 border-t-2 border-l-2 border-tp-sage" />
           <span className="absolute top-2 right-2 h-3 w-3 border-t-2 border-r-2 border-tp-sage" />

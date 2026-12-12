@@ -298,11 +298,9 @@ export function OpportunitiesPage() {
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: DURATION.base, ease: EASE_EDITORIAL }}
         >
-      {/* TAB 1: MERCADO DE OPORTUNIDADES */}
       {tab === 'mercado' && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="space-y-4">
-            {/* Filtros */}
             <Card className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-tp-muted">Material</label>
@@ -425,7 +423,6 @@ export function OpportunitiesPage() {
                         ))}
                       </div>
 
-                      {/* Barras horizontales de progreso (committedKg / fulfilledKg) */}
                       <div className="mt-4 space-y-2">
                         <div>
                           <div className="flex justify-between text-[11px] text-tp-muted">
@@ -481,7 +478,6 @@ export function OpportunitiesPage() {
             )}
           </div>
 
-          {/* Calculadora en vivo de ingreso bruto estimado */}
           <div className="space-y-4">
             <Card tone="estimated" className="sticky top-20 space-y-4">
               <div className="flex items-center justify-between gap-2">
@@ -602,7 +598,6 @@ export function OpportunitiesPage() {
         </div>
       )}
 
-      {/* TAB 2: PANEL EMPRESARIAL (COMPRADOR) */}
       {tab === 'empresarial' && (
         <div className="grid gap-6 lg:grid-cols-[400px_minmax(0,1fr)]">
           <Card>
@@ -902,7 +897,6 @@ export function OpportunitiesPage() {
         </div>
       )}
 
-      {/* TAB 3: ECONOMÍA DEL RECUPERADOR */}
       {tab === 'economia' && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -951,7 +945,6 @@ export function OpportunitiesPage() {
           </div>
 
           <div className="grid gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
-            {/* Registro de costos operativos */}
             <Card className="space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="flex items-center gap-2 text-sm font-bold text-tp-ink">
@@ -1037,7 +1030,6 @@ export function OpportunitiesPage() {
               )}
             </Card>
 
-            {/* Resumen de kg e historial */}
             <Card className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-tp-ink">

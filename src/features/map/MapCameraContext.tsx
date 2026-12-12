@@ -1,5 +1,5 @@
 import { useChain } from '@/chain/context';
-import { last, net, today, titles } from '@/chain/model';
+import { CHAMBACU, last, net, today, titles } from '@/chain/model';
 import {
   createContext,
   useCallback,
@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useToast } from '@/components/ToastProvider';
+import { useIsMobile } from '@/hooks/useMediaQuery';
 import { findNearestZone } from '@/lib/geoProjection';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 import type { Coordinates, MapMarkerItem, TerritorialZone, ZoneCategory } from '@/types/domain';
@@ -98,17 +99,17 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
     mode: 'landing',
     padding: ZERO_PADDING,
     interaction: 'none',
-    drift: true,
+    drift: false,
   });
   const pendingStageRef = useRef<{
     config: StageConfig;
     opts?: { fly?: boolean; immediate?: boolean };
   } | null>(null);
 
-  const [webglAvailable] = useState<boolean>(() => detectWebGLSupport());
-  const [engine, setEngineState] = useState<'maplibre' | 'canvas'>(() =>
-    detectWebGLSupport() ? 'maplibre' : 'canvas',
-  );
+  const isMobile = useIsMobile();
+  const webglAvailable = useMemo(() => !isMobile && detectWebGLSupport(), [isMobile]);
+  const [preferredEngine, setEngineState] = useState<'maplibre' | 'canvas'>('maplibre');
+  const engine = webglAvailable ? preferredEngine : 'canvas';
   const [is3D, setIs3D] = useState(true);
   const [ready, setReady] = useState(false);
 
@@ -120,7 +121,39 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
   const [draftCoords, setDraftCoords] = useState<Coordinates | null>(null);
   const [stageMode, setStageMode] = useState<StageMode>('landing');
 
-  const { rows, demo } = useChain();
+  const { rows, demo, alerts } = useChain();
+  const collectionMarkers = useMemo<MapMarkerItem[]>(() => {
+    const centers = rows.filter((row) => row.kind === 'acopio');
+    const pins: MapMarkerItem[] = centers.map((center) => ({
+      id: center.id, sourceId: center.id, entityKind: 'collection', title: center.data.name ?? 'Centro de acopio',
+      shortLabel: center.data.zone ?? 'Acopio',
+      sectorId: findNearestZone(Number(center.data.lng), Number(center.data.lat), zones)?.id ?? '',
+      zoneCategory: 'zona_turistica',
+      coords: { lat: Number(center.data.lat), lon: Number(center.data.lng) },
+      status: demo ? 'pendiente_validacion' : 'entregado',
+      subtitle: demo ? 'Punto de referencia · Demo' : 'Centro de acopio', description: center.data.zone ?? '',
+      isDemo: demo,
+    }));
+    if (!centers.some((item) => /chambac/i.test(item.data.zone + ' ' + item.data.name))) pins.push({
+      id: 'chambacu-referencia', sourceId: 'chambacu-referencia', entityKind: 'collection',
+      title: 'Chambacú · punto de referencia', shortLabel: 'Chambacú', sectorId: 'chambacu',
+      zoneCategory: 'zona_turistica', coords: CHAMBACU, status: 'pendiente_validacion',
+      subtitle: 'Ubicación de referencia', description: 'El centro de acopio aún no tiene una dirección de entrega confirmada.',
+      isDemo: demo,
+    });
+    if (layers.reports) for (const alert of alerts ?? []) {
+      if (reports.some((report) => report.id === alert.id)) continue;
+      const zone = findNearestZone(alert.coords.lon, alert.coords.lat, zones);
+      pins.push({
+        id: 'alerta-' + alert.id, sourceId: alert.id, entityKind: 'report',
+        title: alert.material, shortLabel: 'Alerta de plástico', sectorId: zone?.id ?? '',
+        zoneCategory: zone?.zoneCategory ?? 'zona_turistica', coords: alert.coords,
+        status: alert.risk ? 'urgente_riesgo' : 'pendiente', subtitle: 'Ubicación aproximada',
+        description: 'Punto reportado pendiente de revisión.', isDemo: alert.demo,
+      });
+    }
+    return pins;
+  }, [rows, alerts, demo, layers.reports, reports, zones]);
   const operational = useMemo(() => {
     const list: MapMarkerItem[] = [];
     for (const e of rows) {
@@ -179,8 +212,8 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
         buyerRequests,
         layers,
         activeCategory,
-      }).concat(operational),
-    [opportunities, reports, buyerRequests, layers, activeCategory, operational],
+      }).concat(operational, collectionMarkers),
+    [opportunities, reports, buyerRequests, layers, activeCategory, operational, collectionMarkers],
   );
 
   const selectedMarker = useMemo(
@@ -294,9 +327,7 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
     setEngineState('canvas');
     notify({
       tone: 'warning',
-      title: 'Modo Canvas 2D activado automáticamente',
-      description:
-        'Tu dispositivo no habilitó WebGL; Cartagena continúa operativa con el motor Canvas local.',
+      title: 'Vista ligera del mapa activada',
     });
   }, [notify]);
 

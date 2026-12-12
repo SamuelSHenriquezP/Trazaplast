@@ -17,6 +17,7 @@ const OperationsMapPage = lazy(() =>
   import('@/features/map/OperationsMapPage').then((m) => ({ default: m.OperationsMapPage })),
 );
 const ChainPage = lazy(() => import('@/chain/Page'));
+const CollectionMarketPage = lazy(() => import('@/features/marketplace/CollectionMarketPage'));
 const PassportPage = lazy(() =>
   import('@/features/passports/PassportPage').then((m) => ({ default: m.PassportPage })),
 );
@@ -46,7 +47,9 @@ function SignInGate() {
         </Link>
         <h1 className="text-2xl font-bold text-tp-petrol">Inicia sesión para continuar</h1>
         <p className="text-sm text-tp-muted">
-          Usa una cuenta con correo verificado. Tu rol determina a qué información puedes acceder.
+          {import.meta.env.MODE === 'demo'
+            ? 'Usa una cuenta de demostración. Cada cuenta solo puede abrir las secciones de su rol.'
+            : 'Usa una cuenta con correo verificado. Tu rol determina a qué información puedes acceder.'}
         </p>
         <button
           className="w-full rounded-xl bg-tp-petrol p-3 font-medium text-white"
@@ -99,10 +102,11 @@ function AppRoutes() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/mapa" element={<OperationsMapPage />} />
           <Route path="/reportes" element={<ReportsAndVisionPage />} />
+          <Route path="/mercado" element={<CollectionMarketPage />} />
           <Route path="/pasaporte" element={<PassportPage />} />
           <Route path="/pasaporte/:publicId" element={<PassportPage />} />
           {Object.keys(modules)
-            .filter((m) => !['mapa', 'reportes', 'pasaporte'].includes(m))
+            .filter((m) => !['mapa', 'reportes', 'pasaporte', 'mercado'].includes(m))
             .map((m) => (
               <Route key={m} path={'/' + m} element={<ChainPage />} />
             ))}
@@ -115,8 +119,9 @@ function AppRoutes() {
 
   return (
     <>
-      {/* Escenario 3D persistente desde la primera vista que necesita el mapa */}
-      {(mapMounted || needsMap) && <SpatialMapStage />}
+      {(mapMounted || needsMap) && (
+        <SpatialMapStage allowOperations={Boolean(authProfile) && location.pathname === '/mapa'} />
+      )}
       {isPublic || publicToken ? (
         routes
       ) : (

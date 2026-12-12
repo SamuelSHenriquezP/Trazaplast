@@ -164,6 +164,7 @@ export interface CitizenReport {
     | 'cerrado';
   aiInspectionId?: string;
   aiSummary?: string;
+  aiMaterial?: string;
   aiRecommendation?: string;
   aiSimulated?: boolean;
   reportedBy?: string;
@@ -404,7 +405,7 @@ export interface VisionInspection {
   createdAt: string;
 }
 
-export type MapEntityKind = 'report' | 'opportunity' | 'buyer';
+export type MapEntityKind = 'report' | 'opportunity' | 'buyer' | 'collection';
 
 export interface MapMarkerItem {
   id: string;

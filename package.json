@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --mode demo --port 5173 --strictPort --bypass-lock",
+    "dev:real": "vite --port 5175 --strictPort --bypass-lock",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
@@ -12,7 +13,7 @@
     "test:watch": "vitest",
     "extract:map": "node scripts/extract-reloop-data.mjs",
     "api": "npm --prefix functions run build && node --env-file=.env.local server/api.mjs",
-    "demo": "vite --mode demo --port 5174 --strictPort",
+    "demo": "vite --mode demo --port 5174 --strictPort --bypass-lock",
     "api:demo": "npm --prefix functions run build && node server/api.mjs --demo",
     "seed:demo": "node server/seed.mjs"
   },

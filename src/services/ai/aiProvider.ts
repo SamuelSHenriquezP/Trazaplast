@@ -134,7 +134,7 @@ function buildSimulatedVisionPayload(req: VisionAnalyzeRequest): RawVisionRespon
         },
       ],
       riskFlags: ['Posible vidrio roto / material cortopunzante en la zona de acopio.'],
-      limitations: ['Resultado simulado de demostración (sin llamada a Gemini API en servidor).'],
+      limitations: ['Resultado simulado para la demostración.'],
     };
   }
 
@@ -202,18 +202,12 @@ function buildSimulatedVisionPayload(req: VisionAnalyzeRequest): RawVisionRespon
     ],
     riskFlags: [],
     limitations: [
-      'Resultado simulado en Modo Demostración (sin conexión activa al endpoint de Gemini).',
+      'Resultado simulado para la demostración.',
       'El peso es una franja visual aproximada; el peso real requiere báscula.',
     ],
   };
 }
 
-/**
- * Crea el proveedor de IA:
- * - Si `VITE_VISION_API_URL` está configurada, llama al backend real (functions/src) y si falla
- *   lanza un error claro sin sustituir silenciosamente por simulación (SPEC Sección 20).
- * - Si no está configurada, opera en Modo Demostración explícitamente etiquetado.
- */
 export function createAIProvider(): AIProvider {
   const apiUrl =
     (import.meta.env.VITE_VISION_API_URL as string | undefined)?.trim() || '/api/vision';

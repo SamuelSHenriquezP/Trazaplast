@@ -150,7 +150,6 @@ export function PassportPage() {
         }
       />
 
-      {/* Buscador por código o token */}
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <form onSubmit={handleLookup} className="flex flex-1 flex-wrap items-center gap-2">
           <div className="flex min-h-11 flex-1 items-center gap-2 rounded-xl border border-tp-line bg-tp-white px-3">
@@ -198,7 +197,6 @@ export function PassportPage() {
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          {/* Tarjeta principal + línea de tiempo de 6 hitos */}
           <div className="space-y-5">
             <Card tone={passport.verifiedWeightKg ? 'verified' : 'default'} className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -272,7 +270,6 @@ export function PassportPage() {
                 </div>
               </div>
 
-              {/* Línea de tiempo de 6 hitos */}
               <div className="space-y-3 pt-1">
                 <h3 className="text-sm font-bold text-tp-ink">Línea de tiempo (6 hitos)</h3>
                 <ol className="space-y-2.5">
@@ -311,7 +308,6 @@ export function PassportPage() {
             </Card>
           </div>
 
-          {/* Código QR real + Mini-mapa de recorrido + Aviso de privacidad */}
           <div className="space-y-4">
             <Card className="flex flex-col items-center space-y-3 text-center">
               <div className="flex items-center gap-1.5 text-xs font-bold text-tp-petrol">
@@ -346,7 +342,6 @@ export function PassportPage() {
               </Button>
             </Card>
 
-            {/* Mini-mapa de recorrido (sin coordenadas privadas exactas) */}
             <Card className="space-y-2.5 text-xs">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-bold text-tp-ink">

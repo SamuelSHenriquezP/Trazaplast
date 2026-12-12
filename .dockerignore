@@ -1,0 +1,17 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!server/
+!server/api.mjs
+!server/firestore.mjs
+!src/
+!src/chain/
+!src/chain/model.ts
+!functions/
+!functions/package.json
+!functions/package-lock.json
+!functions/tsconfig.json
+!functions/src/
+!functions/src/index.ts
+!functions/src/visionService.ts

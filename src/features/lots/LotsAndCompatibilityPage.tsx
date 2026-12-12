@@ -132,7 +132,6 @@ export function LotsAndCompatibilityPage() {
     });
   }, [applyStage]);
 
-  // Reconciliar selecciones cuando las colecciones se actualizan (p. ej. modo Firebase o nuevas creaciones)
   useEffect(() => {
     if (buyerRequests.length > 0) {
       if (!buyerRequests.some((r) => r.id === consReqId)) setConsReqId(buyerRequests[0]!.id);
@@ -356,7 +355,6 @@ export function LotsAndCompatibilityPage() {
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: DURATION.base, ease: EASE_EDITORIAL }}
         >
-      {/* TAB 1: OPERACIONES Y LOTES */}
       {tab === 'lotes' && (
         <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
           <div className="space-y-4">
@@ -440,7 +438,6 @@ export function LotsAndCompatibilityPage() {
               </form>
             </Card>
 
-            {/* Operaciones activas */}
             <Card className="space-y-3">
               <h3 className="text-sm font-bold text-tp-ink">
                 Operaciones de recuperación ({opportunities.length})
@@ -493,7 +490,6 @@ export function LotsAndCompatibilityPage() {
             </Card>
           </div>
 
-          {/* Lista de Lotes con separación declarados vs verificados */}
           <div className="space-y-3">
             {lots.length === 0 ? (
               <EmptyState
@@ -640,7 +636,6 @@ export function LotsAndCompatibilityPage() {
         </div>
       )}
 
-      {/* TAB 2: CONSOLIDACIÓN DE LOTES */}
       {tab === 'consolidacion' && (
         <div className="grid gap-6 lg:grid-cols-[400px_minmax(0,1fr)]">
           <Card className="space-y-4 text-xs">
@@ -776,7 +771,6 @@ export function LotsAndCompatibilityPage() {
         </div>
       )}
 
-      {/* TAB 3: COMPATIBILIDAD INTELIGENTE (MOTOR DETERMINISTA) */}
       {tab === 'compatibilidad' && (
         <div className="space-y-5">
           <Card className="grid gap-3 md:grid-cols-3 text-xs">
@@ -894,7 +888,6 @@ export function LotsAndCompatibilityPage() {
                     ))}
                   </div>
 
-                  {/* Lotes bloqueantes si es consolidado */}
                   {compatTargetType === 'consolidation' &&
                     consCompatReport &&
                     consCompatReport.blockingLots.length > 0 && (
@@ -957,11 +950,9 @@ export function LotsAndCompatibilityPage() {
         </div>
       )}
 
-      {/* TAB 4: PANEL DEL GESTOR AMBIENTAL, ENTREGAS Y PDF + QR */}
       {tab === 'gestor' && (
         <div className="space-y-6">
           <div className="grid gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
-            {/* Verificación física de lotes por gestor */}
             <Card className="space-y-4 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="flex items-center gap-1.5 text-sm font-bold text-tp-ink">
@@ -1053,7 +1044,6 @@ export function LotsAndCompatibilityPage() {
               </form>
             </Card>
 
-            {/* Entregas programadas, recepción, aprovechamiento y Constancia PDF + QR */}
             <div className="space-y-4">
               <h2 className="text-sm font-bold text-tp-ink">
                 Entregas y constancias ({deliveries.length})
@@ -1168,7 +1158,6 @@ export function LotsAndCompatibilityPage() {
                         </Button>
                       </div>
 
-                      {/* Acciones del Gestor cuando está programada */}
                       {(del.status === 'programada' || del.status === 'correccion_solicitada') && (
                         <div className="space-y-2.5 rounded-xl border border-tp-line bg-tp-bg/70 p-3">
                           <div className="grid gap-2 sm:grid-cols-2">
@@ -1270,7 +1259,6 @@ export function LotsAndCompatibilityPage() {
                         </div>
                       )}
 
-                      {/* Confirmación de aprovechamiento (BLOQUEO ESTRICTO sin evidencia) */}
                       {del.status === 'recibida' && (
                         <div className="space-y-2 rounded-xl border border-dashed border-tp-ocean/50 bg-tp-ice/35 p-3">
                           <p className="font-bold text-tp-petrol">
@@ -1326,7 +1314,6 @@ export function LotsAndCompatibilityPage() {
                         </div>
                       )}
 
-                      {/* Resumen económico de 3 pilares */}
                       {(del.status === 'recibida' || del.status === 'aprovechamiento_confirmado') && (
                         <div className="grid gap-2.5 rounded-xl border border-tp-line bg-tp-white p-3 md:grid-cols-3">
                           <div>

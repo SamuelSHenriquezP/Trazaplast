@@ -1,4 +1,5 @@
 import { onRequest } from 'firebase-functions/v2/https';
+import { defineString } from 'firebase-functions/params';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -142,8 +143,14 @@ export async function handleVisionHttp(req: IncomingMessage, res: ServerResponse
   }
 }
 
-export const vision = onRequest({ timeoutSeconds: 120, secrets: ['GEMINI_API_KEY'] }, (req, res) =>
-  handleVisionHttp(req, res),
+export const vision = onRequest(
+  {
+    region: 'us-central1',
+    timeoutSeconds: 120,
+    serviceAccount: defineString('TRAZAPLAST_VISION_SERVICE_ACCOUNT'),
+    secrets: ['GEMINI_API_KEY'],
+  },
+  (req, res) => handleVisionHttp(req, res),
 );
 
 // Arranque directo opcional (p. ej. Cloud Run / Node local)

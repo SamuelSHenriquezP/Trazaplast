@@ -60,6 +60,13 @@ fs.writeFileSync(
   'utf8',
 );
 
+const mobileDataset = { ...raw, buildings: [], count: 0, known: 0 };
+fs.writeFileSync(
+  path.join(outDir, 'cartagena-mobile.json'),
+  JSON.stringify(mobileDataset),
+  'utf8',
+);
+
 // 2. Land polygons (coastline & bay)
 const landGeojson = {
   type: 'FeatureCollection',
@@ -290,6 +297,20 @@ const zonesGeojson = {
           [-75.5555, 10.4195],
         ]],
       },
+    },
+    {
+      type: 'Feature',
+      id: 'chambacu',
+      properties: {
+        id: 'chambacu',
+        name: 'Chambacú',
+        zoneCategory: 'zona_turistica',
+        categoryLabel: 'Zonas turísticas',
+        description: 'Sector de Chambacú, Cartagena.',
+        center: [-75.5401, 10.4266],
+        camera: { center: [-75.5401, 10.4266], zoom: 15.5, pitch: 55, bearing: -20 },
+      },
+      geometry: { type: 'Point', coordinates: [-75.5401, 10.4266] },
     },
     {
       type: 'Feature',

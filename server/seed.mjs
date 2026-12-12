@@ -1,4 +1,4 @@
-import { roles, create, today } from '../src/chain/model.ts';
+import { roles, create, today, CHAMBACU } from '../src/chain/model.ts';
 import fs from 'node:fs/promises';
 const person = (i) => ({ uid: 'demo-' + roles[i].toLowerCase(), role: roles[i], org: '' });
 export async function seed(store) {
@@ -149,6 +149,26 @@ export async function seed(store) {
       { ...lot, gross: '32', recovered: '30', sorted: '30', photo: await photo(tx) },
       beach,
     );
+  });
+}
+export async function seedMarketplace(store) {
+  await store.transaction(async (tx) => {
+    const rows = await tx.load();
+    if (rows.some((row) => row.kind === 'acopio')) return;
+    const operator = person(3);
+    const center = create(rows, operator, 'acopio', null, {
+      name: 'Acopio de Chambacú · Demostración',
+      zone: 'Chambacú',
+      lat: String(CHAMBACU.lat),
+      lng: String(CHAMBACU.lon),
+    });
+    tx.insert(center);
+    rows.push(center);
+    for (const item of [
+      { material: 'PET', form: 'Botella', kg: '120', price: '1500' },
+      { material: 'PEAD', form: 'Envase', kg: '60', price: '2100' },
+      { material: 'PP', form: 'Rígido', kg: '35', price: '1350' },
+    ]) tx.insert(create(rows, operator, 'producto_acopio', center.id, item));
   });
 }
 if (process.argv[1]?.endsWith('seed.mjs')) {

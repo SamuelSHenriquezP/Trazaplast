@@ -8,7 +8,7 @@ import {
   type Auth,
 } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
+import { connectStorageEmulator, getStorage, type FirebaseStorage } from 'firebase/storage';
 
 import { firebaseConfig, isFirebaseConfigured } from './environment';
 
@@ -32,11 +32,13 @@ export function getFirebaseServices(): {
       popupRedirectResolver: browserPopupRedirectResolver,
     });
     cachedDb = getFirestore(cachedApp);
+    cachedStorage = getStorage(cachedApp);
+    cachedStorage.maxUploadRetryTime = 15_000;
     if (import.meta.env.MODE === 'demo') {
       connectAuthEmulator(cachedAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
       connectFirestoreEmulator(cachedDb, '127.0.0.1', 8790);
+      connectStorageEmulator(cachedStorage, '127.0.0.1', 9199);
     }
-    cachedStorage = getStorage(cachedApp);
   }
 
   return {

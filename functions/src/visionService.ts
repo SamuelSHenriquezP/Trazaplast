@@ -74,6 +74,9 @@ async function callGeminiJson(
       generationConfig: {
         temperature: 0.15,
         responseMimeType: 'application/json',
+        ...(params.model.startsWith('gemini-3') || params.model === 'gemini-flash-lite-latest'
+          ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } }
+          : {}),
       },
       contents: [
         {
@@ -89,9 +92,10 @@ async function callGeminiJson(
 
   if (!res.ok) throw new GeminiError(res.status);
   const body = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
   };
-  const text = body.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('');
+  const text = body.candidates?.[0]?.content?.parts
+    ?.filter((part) => !part.thought).map((part) => part.text || '').join('');
   if (!text) {
     throw new Error('Gemini API no devolvió contenido textual estructurado.');
   }
@@ -123,12 +127,12 @@ export async function runServerVisionAnalysis(params: {
 }): Promise<{ raw: VisionPayload; stagesExecuted: number }> {
   if (!params.consentAccepted) throw Error('Confirma el consentimiento para analizar.');
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new VisionUnavailable('El servicio de IA todavía no está configurado.');
+  if (!apiKey) throw new VisionUnavailable('El análisis visual no está disponible. Puedes clasificar manualmente.');
   const models = [
     ...new Set([
-      process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash',
+      process.env.GEMINI_VISION_MODEL || 'gemini-3.1-flash-lite',
       ...(
-        process.env.GEMINI_VISION_FALLBACK_MODELS || 'gemini-flash-latest,gemini-flash-lite-latest'
+        process.env.GEMINI_VISION_FALLBACK_MODELS || 'gemini-3.5-flash-lite,gemini-flash-lite-latest'
       )
         .split(',')
         .map((x) => x.trim())
@@ -151,13 +155,13 @@ export async function runServerVisionAnalysis(params: {
       } catch (error) {
         const status = error instanceof GeminiError ? error.status : undefined;
         if (status === 401 || status === 403)
-          throw new VisionUnavailable('Gemini rechazó las credenciales.');
+          throw new VisionUnavailable('El análisis visual no está disponible. Puedes clasificar manualmente.');
         if (i + 1 < models.length * 2 && Date.now() < deadline)
           await new Promise((resolve) => setTimeout(resolve, 250 * (i + 1)));
       }
     }
     throw new VisionUnavailable(
-      'Gemini no devolvió un análisis válido. Intenta de nuevo o clasifica manualmente.',
+      'No se pudo analizar la foto. Intenta de nuevo o clasifica manualmente.',
     );
   }
   const schemaInstruction =

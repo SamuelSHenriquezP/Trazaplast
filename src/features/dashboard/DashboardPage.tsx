@@ -168,7 +168,6 @@ export function DashboardPage() {
       {...pageTransition}
       className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8"
     >
-      {/* Encabezado y controles superiores */}
       <PageHeader
         eyebrow="Resumen operativo · Cartagena"
         title="Transformando Cartagena, un residuo a la vez."
@@ -204,7 +203,6 @@ export function DashboardPage() {
         }
       />
 
-      {/* 4 KpiCard superiores */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Kilogramos recuperados"
@@ -259,9 +257,7 @@ export function DashboardPage() {
         />
       </div>
 
-      {/* Área central limpia (sin mapa): 65% Resumen territorial por sectores / 35% Pulso operativo */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[65fr_35fr]">
-        {/* Tabla/Resumen territorial en vivo */}
         <Card className="flex flex-col gap-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
@@ -356,7 +352,6 @@ export function DashboardPage() {
           )}
         </Card>
 
-        {/* Panel operativo derecho (35%) */}
         <Card className="flex min-h-[380px] flex-col gap-4">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
@@ -498,7 +493,6 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* Bloque inferior con analítica Recharts en vivo */}
       <section className="space-y-4 border-t border-tp-line pt-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

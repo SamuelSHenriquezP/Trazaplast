@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { DURATION, EASE_EDITORIAL } from '@/lib/motion';
@@ -20,11 +21,11 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
     return () => window.removeEventListener('keydown', handleKey);
   }, [open, onClose]);
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-tp-petrol/45 p-4 backdrop-blur-sm"
+          className="fixed inset-x-0 top-0 z-50 flex h-dvh items-center justify-center bg-tp-petrol/45 p-3 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -35,7 +36,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
           transition={{ duration: DURATION.fast, ease: EASE_EDITORIAL }}
         >
           <motion.div
-            className="w-full max-w-lg rounded-2xl border border-tp-line bg-tp-white p-6 shadow-hud"
+            className="max-h-full w-full max-w-lg touch-pan-y overflow-y-auto overscroll-contain rounded-2xl border border-tp-line bg-tp-white p-4 shadow-hud sm:p-6"
             onClick={(e) => e.stopPropagation()}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -57,6 +58,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

@@ -2,7 +2,7 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { getFirebaseServices } from '@/services/firebase/firebaseConfig';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, Plus, RefreshCw, FileDown } from 'lucide-react';
+import { ArrowRight, Plus, RefreshCw, FileDown, WifiOff } from 'lucide-react';
 import { generateQrDataUrl } from '@/lib/qrCode';
 import { validateAndCompressImage } from '@/services/ai/aiProvider';
 import { useChain, api } from './context';
@@ -386,7 +386,7 @@ function localDate(r: Entry) {
   return new Date(Date.parse(r.at) - 18000000).toISOString().slice(0, 10);
 }
 export default function Page() {
-  const { rows, p, demo, error, reload } = useChain();
+  const { rows, p, demo, error, loading, reload } = useChain();
   const { pathname, search, state } = useLocation();
   const page = pathname.split('/')[1]!.toLowerCase(),
     kind = sections[page],
@@ -423,29 +423,67 @@ export default function Page() {
     select({ kind, parent, draft });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+  const header = (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <small>
+          {demo ? 'DEMOSTRACIÓN · DATOS SIMULADOS' : 'CARTAGENA'} / {p.role}
+        </small>
+        <h1 className="text-2xl font-bold">{modules[page]?.[0]}</h1>
+        <small>Mi UID · {p.uid}</small>
+      </div>
+      <div className="flex gap-2">
+        <button aria-label="Actualizar" onClick={() => void reload()}>
+          <RefreshCw size={16} />
+        </button>
+        {!error && !loading && kind && kind !== 'lote' && allowed(permissions[kind], p.role) && (
+          <button className="primary" onClick={() => open(kind)}>
+            <Plus size={17} />
+            {titles[kind]}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+  if (error || loading) {
+    return (
+      <div className="chain mx-auto max-w-6xl space-y-5 p-4 md:p-7">
+        {header}
+        <section className="record max-w-2xl space-y-4">
+          {error ? (
+            <>
+              <span className="grid size-12 place-items-center rounded-xl bg-tp-sand text-tp-petrol">
+                <WifiOff size={21} aria-hidden="true" />
+              </span>
+              <div>
+                <h2>{error}</h2>
+                <p className="mt-1 text-tp-muted">
+                  Tu sesión sigue activa. Vuelve a intentar la carga o abre una sección disponible.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" className="primary" onClick={() => void reload()}>
+                  Reintentar
+                </button>
+                <Link to="/reportes">Ir a reportes</Link>
+                {!demo && import.meta.env.DEV && window.location.hostname === 'localhost' && (
+                  <a href={`http://${window.location.hostname}:5174${pathname}`}>
+                    Abrir demo con datos ficticios
+                  </a>
+                )}
+              </div>
+            </>
+          ) : (
+            <p role="status" className="text-tp-muted">Cargando operaciones…</p>
+          )}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="chain mx-auto max-w-6xl space-y-5 p-4 md:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <small>
-            {demo ? 'DEMOSTRACIÓN · DATOS SIMULADOS' : 'CARTAGENA'} / {p.role}
-          </small>
-          <h1 className="text-2xl font-bold">{modules[page]?.[0]}</h1>
-          <small>Mi UID · {p.uid}</small>
-        </div>
-        <div className="flex gap-2">
-          <button aria-label="Actualizar" onClick={() => void reload()}>
-            <RefreshCw size={16} />
-          </button>
-          {kind && kind !== 'lote' && allowed(permissions[kind], p.role) && (
-            <button className="primary" onClick={() => open(kind)}>
-              <Plus size={17} />
-              {titles[kind]}
-            </button>
-          )}
-        </div>
-      </div>
-      {error && <p role="alert">{error}</p>}
+      {header}
       {message && <p role="alert">{message}</p>}
       {form && <Edit key={form.kind + form.parent?.id} {...form} done={() => select(undefined)} />}
       {page === 'lotes' && !form && allowed(permissions.lote, p.role) && (

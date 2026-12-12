@@ -14,7 +14,6 @@ import {
   Camera,
   ChevronDown,
   Factory,
-  Layers,
   MapPin,
   QrCode,
   Recycle,
@@ -88,9 +87,9 @@ const JOURNEY_STAGES: JourneyStage[] = [
     id: 'industria',
     step: '04',
     label: 'Industria',
-    title: 'Compatibilidad determinista y abastecimiento recurrente',
+    title: 'Compatibilidad de lotes y abastecimiento recurrente',
     summary:
-      'Las empresas transformadoras publican pedidos semanales o mensuales. Un motor determinista valida cada requisito obligatorio antes de reservar o trasladar el lote.',
+      'Las empresas transformadoras publican pedidos semanales o mensuales. La aplicación comprueba los requisitos antes de reservar o trasladar un lote.',
     evidence:
       'La evaluación indica si hay compatibilidad, condiciones por acordar, incompatibilidad o información insuficiente.',
     outcome: 'El comprador puede solicitar ajustes o rechazar una propuesta con un motivo.',
@@ -102,7 +101,7 @@ const JOURNEY_STAGES: JourneyStage[] = [
     label: 'Impacto',
     title: 'Entrega documentada, constancia PDF e indicadores honestos',
     summary:
-      'Al confirmar la recepción física se emite la constancia digital de entrega y trazabilidad, actualizando el mapa 3D sin doble conteo entre estados.',
+      'Al confirmar la recepción física se emite la constancia digital de entrega y trazabilidad, actualizando el mapa sin contar dos veces la misma entrega entre estados.',
     evidence: 'Separación estricta entre valores estimados, declarados y verificados.',
     outcome: 'El saldo distingue cobros confirmados, facturas pendientes y costos.',
     icon: BarChart3,
@@ -159,7 +158,7 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
     align: 'right',
     title: 'Intercepción temprana con cámara asistida.',
     description:
-      'Los reportes ciudadanos ubican acumulaciones en canales y lagunas antes de que lleguen al mar. La cámara sugiere categoría y color con fallback manual al 100%.',
+      'Los reportes ciudadanos ubican acumulaciones en canales y lagunas antes de que lleguen al mar. La cámara sugiere categoría y color con opción de clasificar manualmente.',
     metricLabel: 'Asistencia visual',
     metricValue: 'Sugerencia IA · Validación humana obligatoria',
     pose: {
@@ -190,14 +189,16 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
 
 export function LandingPage() {
   const navigate = useNavigate();
-  const { buyerRequests, opportunities, lots, reports, authProfile } = useDemoRepository();
-  const { applyStage, attribution, zones, selectZone, flyToPose } = useMapCamera();
+  const { authProfile } = useDemoRepository();
+  const isDemo = import.meta.env.MODE === 'demo';
+  const { applyStage, attribution, zones, selectZone, flyToPose, ready } = useMapCamera();
   const isMobile = useIsMobile();
   const reduced = useReducedMotion();
 
   const [activeStageId, setActiveStageId] = useState<string>(JOURNEY_STAGES[0]!.id);
   const [activeSpotId, setActiveSpotId] = useState<string>('overview');
   const [activeFlightId, setActiveFlightId] = useState<string>('hero');
+  const lastFlightRef = useRef('hero');
   const [onLightSheet, setOnLightSheet] = useState(false);
 
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
@@ -228,81 +229,77 @@ export function LandingPage() {
       mode: 'landing',
       padding: computeLandingPadding(),
       interaction: 'none',
-      drift: true,
+      drift: false,
     });
   }, [applyStage, computeLandingPadding]);
 
-  // Scrollytelling aéreo: vuela la cámara 3D por Cartagena conforme el usuario baja
   useEffect(() => {
-    const elements: Array<{ id: string; el: HTMLElement }> = [];
-    if (heroSectionRef.current) elements.push({ id: 'hero', el: heroSectionRef.current });
-    for (const ch of FLIGHT_CHAPTERS) {
-      const el = chapterRefs.current[ch.id];
-      if (el) elements.push({ id: ch.id, el });
-    }
-    if (sheetRef.current) elements.push({ id: 'sheet', el: sheetRef.current });
+    let observer: IntersectionObserver | undefined;
+    const updateCamera = () => {
+      const middle = window.innerHeight * 0.5;
+      const sheetTop = sheetRef.current?.getBoundingClientRect().top ?? Infinity;
+      setOnLightSheet(sheetTop <= 76);
+      const crossesMiddle = (section: HTMLElement | null) => {
+        const bounds = section?.getBoundingClientRect();
+        return bounds && bounds.top <= middle && bounds.bottom > middle;
+      };
+      const chapter = FLIGHT_CHAPTERS.find((item) =>
+        crossesMiddle(chapterRefs.current[item.id] ?? null),
+      );
+      const id = chapter?.id ?? (sheetTop <= middle ? 'sheet' : 'hero');
+      setActiveFlightId(id);
+      if (!ready) return;
+      if (lastFlightRef.current === id) return;
+      lastFlightRef.current = id;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (!visible) return;
-        const id = visible.target.getAttribute('data-flight-id');
-        if (!id) return;
-
-        setActiveFlightId((prev) => {
-          if (prev === id) return prev;
-          const vw = window.innerWidth;
-          if (id === 'hero') {
-            setActiveSpotId('overview');
-            flyToPose({ ...LANDING_CAMERA, padding: computeLandingPadding() }, { duration: 1200 });
-          } else if (id === 'sheet') {
-            flyToPose(
-              {
-                ...LANDING_CAMERA,
-                zoom: 13.6,
-                pitch: 50,
-                padding: { top: 40, right: 0, bottom: 0, left: 0 },
-              },
-              { duration: 1100 },
-            );
-          } else {
-            const chapter = FLIGHT_CHAPTERS.find((c) => c.id === id);
-            if (chapter) {
-              const sidePad = isMobile ? 16 : Math.min(460, Math.round(vw * 0.4));
-              flyToPose(
-                {
-                  ...chapter.pose,
-                  padding: isMobile
-                    ? { top: 80, right: 16, bottom: 260, left: 16 }
-                    : chapter.align === 'left'
-                      ? { top: 72, right: 24, bottom: 72, left: sidePad }
-                      : { top: 72, right: sidePad, bottom: 72, left: 24 },
-                },
-                { duration: 1350 },
-              );
-            }
-          }
-          return id;
-        });
-      },
-      { threshold: [0.42, 0.65] },
-    );
-
-    for (const item of elements) observer.observe(item.el);
-    return () => observer.disconnect();
-  }, [flyToPose, computeLandingPadding, isMobile]);
-
-  useEffect(() => {
-    const onScroll = () => {
-      const sheet = sheetRef.current;
-      if (!sheet) return;
-      setOnLightSheet(sheet.getBoundingClientRect().top <= 76);
+      if (id === 'hero') {
+        setActiveSpotId('overview');
+        flyToPose(
+          { ...LANDING_CAMERA, padding: computeLandingPadding() },
+          { duration: reduced ? 0 : 500 },
+        );
+      } else if (chapter) {
+        const sidePad = Math.min(460, Math.round(window.innerWidth * 0.4));
+        flyToPose(
+          {
+            ...chapter.pose,
+            padding: isMobile
+              ? { top: 80, right: 16, bottom: 260, left: 16 }
+              : chapter.align === 'left'
+                ? { top: 72, right: 24, bottom: 72, left: sidePad }
+                : { top: 72, right: sidePad, bottom: 72, left: 24 },
+          },
+          { duration: reduced ? 0 : 560 },
+        );
+      }
     };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    const observe = () => {
+      observer?.disconnect();
+      const middle = Math.floor(window.innerHeight / 2);
+      observer = new IntersectionObserver(updateCamera, {
+        rootMargin: `-${Math.max(0, middle - 1)}px 0px -${middle}px 0px`,
+      });
+      for (const element of [heroSectionRef.current, ...Object.values(chapterRefs.current), sheetRef.current]) {
+        if (element) observer.observe(element);
+      }
+      updateCamera();
+    };
+    observe();
+    window.addEventListener('resize', observe, { passive: true });
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', observe);
+    };
+  }, [flyToPose, computeLandingPadding, isMobile, ready, reduced]);
+
+  useEffect(() => {
+    const sheetTop = sheetRef.current?.firstElementChild;
+    if (!sheetTop) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry) setOnLightSheet(entry.boundingClientRect.top <= 76);
+    }, { rootMargin: '-76px 0px 0px 0px' });
+    observer.observe(sheetTop);
+    return () => observer.disconnect();
   }, []);
 
   const handleSelectHeroSpot = (spotId: string) => {
@@ -313,7 +310,7 @@ export function LandingPage() {
           mode: 'landing',
           padding: computeLandingPadding(),
           interaction: 'none',
-          drift: true,
+          drift: false,
         },
         { fly: true },
       );
@@ -343,10 +340,7 @@ export function LandingPage() {
 
   const activeStage = JOURNEY_STAGES.find((s) => s.id === activeStageId) ?? JOURNEY_STAGES[0]!;
 
-  const recoveredKg = lots.reduce((sum, l) => sum + (l.verifiedWeightKg ?? l.declaredWeightKg), 0);
-  const totalDemandKg = buyerRequests.reduce((sum, r) => sum + r.targetQuantityKg, 0);
-  const maxPriceCop = buyerRequests.reduce((max, r) => Math.max(max, r.pricePerKgCop), 0);
-  const openOpsCount = opportunities.filter((o) => o.status !== 'completada').length;
+  const preview = { recoveredKg: 200, lots: 2, demandKg: 80, pricePerKg: 1000, missions: 1, reports: 1 };
 
   return (
     <>
@@ -356,11 +350,10 @@ export function LandingPage() {
         aria-hidden="true"
       />
 
-      {/* Navbar alineado a la derecha: enlaces + Ingresar sin fondo + Regístrate en Azul oceánico */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-4 pt-4 sm:px-6 lg:px-8">
         <div
-          className={`pointer-events-auto mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 transition-all duration-300 ${
-            onLightSheet ? 'tp-hud rounded-full px-6' : 'border-b border-white/10 px-1 pb-2'
+          className={`pointer-events-auto mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 transition-colors duration-300 sm:gap-4 ${
+            onLightSheet ? 'tp-hud rounded-full px-3 sm:px-6' : 'border-b border-white/10 px-1 pb-2'
           }`}
         >
           <Link to="/" aria-label="Trazaplastic inicio" className="shrink-0">
@@ -406,46 +399,26 @@ export function LandingPage() {
               className={`hidden h-4 w-px md:block ${onLightSheet ? 'bg-tp-line' : 'bg-white/15'}`}
             />
 
-            {/* Ingresa sin fondo */}
-            {!authProfile ? (
-              <button
-                type="button"
-                onClick={() => setAuthModalMode('login')}
-                className={`inline-flex min-h-9 cursor-pointer items-center px-3 text-sm font-medium transition-colors ${
-                  onLightSheet
-                    ? 'text-tp-petrol hover:text-tp-ocean'
-                    : 'text-tp-bg hover:text-tp-sage'
-                }`}
-              >
-                Ingresa
-              </button>
-            ) : (
-              <Link
-                to="/dashboard"
-                className={`inline-flex min-h-9 items-center px-3 text-sm font-medium transition-colors ${
-                  onLightSheet
-                    ? 'text-tp-petrol hover:text-tp-ocean'
-                    : 'text-tp-bg hover:text-tp-sage'
-                }`}
-              >
-                Ingresa
-              </Link>
-            )}
-
-            {!authProfile && (
-              <button
-                type="button"
-                onClick={() => setAuthModalMode('register')}
-                className="inline-flex min-h-9 cursor-pointer items-center rounded-full bg-tp-ocean px-4 text-sm font-medium text-white transition-colors hover:bg-[#2f6c87] active:scale-[0.98]"
-              >
-                Regístrate
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setAuthModalMode('login')}
+              className={`inline-flex min-h-10 cursor-pointer items-center whitespace-nowrap px-1.5 text-xs font-medium transition-colors sm:px-3 sm:text-sm ${
+                onLightSheet ? 'text-tp-petrol hover:text-tp-ocean' : 'text-tp-bg hover:text-tp-sage'
+              }`}
+            >
+              {authProfile ? 'Mi cuenta' : 'Iniciar sesión'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthModalMode('register')}
+              className="inline-flex min-h-10 cursor-pointer items-center whitespace-nowrap rounded-full bg-tp-ocean px-2.5 text-xs font-medium text-white transition-colors hover:bg-[#2f6c87] active:scale-[0.98] sm:px-4 sm:text-sm"
+            >
+              Regístrate
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Rail lateral de paradas aéreas */}
       <AnimatePresence>
         {!onLightSheet && (
           <motion.nav
@@ -468,6 +441,8 @@ export function LandingPage() {
                 <button
                   key={stop.id}
                   type="button"
+                  aria-current={active ? 'location' : undefined}
+                  aria-controls={stop.id}
                   onClick={() => scrollToChapter(stop.id)}
                   className="group flex cursor-pointer items-center gap-2.5 py-1"
                 >
@@ -495,10 +470,9 @@ export function LandingPage() {
       </AnimatePresence>
 
       <motion.div {...editorialFold} className="relative z-10 flex min-h-screen flex-col">
-        {/* CAPÍTULO 0 — Hero limpio: titular + botón grande naranja Reportar plástico + sectores sin coordenadas */}
         <section
+          id="hero"
           ref={heroSectionRef}
-          data-flight-id="hero"
           className="relative flex min-h-screen flex-col justify-between"
         >
           <div
@@ -514,7 +488,7 @@ export function LandingPage() {
           <div className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between gap-6 px-4 pt-20 pb-6 sm:px-6 md:pt-24 md:pb-7 lg:px-8">
             <div className="my-auto grid grid-cols-1 items-end gap-8 py-2 lg:grid-cols-12">
               <motion.div
-                style={isMobile ? undefined : { y: heroCopyY, opacity: heroCopyOpacity }}
+                style={isMobile || reduced ? undefined : { y: heroCopyY, opacity: heroCopyOpacity }}
                 className="max-w-lg lg:col-span-6"
               >
                 <motion.div
@@ -524,7 +498,7 @@ export function LandingPage() {
                   className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/16 bg-[#0c222c]/72 px-3.5 py-1.5 text-[11px] font-medium tracking-[0.06em] text-tp-ice/90 uppercase backdrop-blur-md"
                 >
                   <span className="h-2 w-2 rounded-full bg-[#68F2A3] shadow-[0_0_8px_#68F2A3]" />
-                  Cartagena de Indias · Cartografía 3D en vivo
+                  Cartagena de Indias{isDemo && ' · Demostración'}
                 </motion.div>
 
                 <TextReveal
@@ -550,7 +524,6 @@ export function LandingPage() {
                   materiales en Cartagena.
                 </motion.p>
 
-                {/* CTA principal en Naranja coral (#E58A56) + acceso secundario al mapa 3D */}
                 <motion.div
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -558,7 +531,15 @@ export function LandingPage() {
                   className="mt-8 flex flex-wrap items-center gap-3"
                 >
                   <ButtonLink
-                    to="/mapa"
+                    to={authProfile ? '/mapa' : '#recorrido'}
+                    onClick={
+                      authProfile
+                        ? undefined
+                        : (event) => {
+                            event.preventDefault();
+                            scrollToChapter('sheet');
+                          }
+                    }
                     variant="accent"
                     size="lg"
                     className="group min-h-14 rounded-full px-8 text-base font-bold shadow-hud"
@@ -576,7 +557,6 @@ export function LandingPage() {
                 </motion.div>
               </motion.div>
 
-              {/* Selector interactivo de sectores abajo a la derecha (sin coordenadas crudas) */}
               <motion.div
                 initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -585,7 +565,7 @@ export function LandingPage() {
               >
                 <div
                   role="group"
-                  aria-label="Sectores de Cartagena 3D"
+                  aria-label="Sectores de Cartagena"
                   className="tp-glass-dark flex flex-wrap justify-end gap-1 rounded-full p-1"
                 >
                   {HERO_SPOTS.map((spot) => {
@@ -632,14 +612,12 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* CAPÍTULOS 01–03 — Scrollytelling aéreo recorriendo Cartagena 3D en vivo */}
         <div className="relative">
-          {/* Cifras del DemoRepository que aparecen al iniciar el scroll */}
           <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
             <motion.div
-              initial={reduced ? { opacity: 1 } : { opacity: 0, y: 36, scale: 0.96 }}
+              initial={reduced ? { opacity: 1 } : { opacity: 0, y: 18 }}
               whileInView={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-              viewport={{ once: false, amount: 0.35 }}
+              viewport={{ once: true, amount: 0.2 }}
               transition={{ duration: 0.65, ease: EASE_EDITORIAL }}
             >
               <SpotlightCard surface="dark" className="tp-glass-dark rounded-2xl">
@@ -654,10 +632,10 @@ export function LandingPage() {
                       </span>
                     </div>
                     <p className="tp-num mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                      <AnimatedNumber value={recoveredKg} format={formatKg} />
+                      <AnimatedNumber value={preview.recoveredKg} format={formatKg} />
                     </p>
                     <p className="mt-0.5 text-xs font-light text-tp-ice/70">
-                      <span className="tp-num font-medium text-tp-bg">{lots.length}</span> lote(s)
+                      <span className="tp-num font-medium text-tp-bg">{preview.lots}</span> lotes
                       registrados
                     </p>
                   </div>
@@ -672,12 +650,10 @@ export function LandingPage() {
                       </span>
                     </div>
                     <p className="tp-num mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                      <AnimatedNumber value={totalDemandKg} format={formatKg} />
+                      <AnimatedNumber value={preview.demandKg} format={formatKg} />
                     </p>
                     <p className="mt-0.5 text-xs font-light text-tp-ice/70">
-                      {maxPriceCop > 0
-                        ? `Referencia ${formatCop(maxPriceCop)}/kg`
-                        : `${buyerRequests.length} solicitudes activas`}
+                      Referencia {formatCop(preview.pricePerKg)}/kg
                     </p>
                   </div>
 
@@ -691,11 +667,11 @@ export function LandingPage() {
                       </span>
                     </div>
                     <p className="tp-num mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                      <AnimatedNumber value={openOpsCount + reports.length} />
+                      <AnimatedNumber value={preview.missions + preview.reports} />
                     </p>
                     <p className="mt-0.5 text-xs font-light text-tp-ice/70">
-                      <span className="tp-num font-medium text-tp-bg">{openOpsCount}</span> misiones
-                      · <span className="tp-num font-medium text-tp-bg">{reports.length}</span>{' '}
+                      <span className="tp-num font-medium text-tp-bg">{preview.missions}</span> misión
+                      · <span className="tp-num font-medium text-tp-bg">{preview.reports}</span>{' '}
                       reportes
                     </p>
                   </div>
@@ -713,33 +689,16 @@ export function LandingPage() {
                 ref={(el) => {
                   chapterRefs.current[chapter.id] = el;
                 }}
-                data-flight-id={chapter.id}
                 className="relative flex min-h-[82vh] items-center py-16"
               >
                 <div className="mx-auto flex w-full max-w-7xl px-4 sm:px-6 lg:px-8">
                   <motion.div
-                    initial={
-                      reduced
-                        ? { opacity: 1 }
-                        : {
-                            opacity: 0,
-                            x: fromLeft ? -56 : 56,
-                            y: 24,
-                            scale: 0.96,
-                          }
-                    }
-                    whileInView={
-                      reduced
-                        ? { opacity: 1 }
-                        : {
-                            opacity: 1,
-                            x: 0,
-                            y: 0,
-                            scale: 1,
-                          }
-                    }
-                    viewport={{ once: false, amount: 0.38 }}
-                    transition={{ duration: 0.72, ease: EASE_EDITORIAL }}
+                    initial={false}
+                    animate={{
+                      y: reduced || activeFlightId === chapter.id ? 0 : 12,
+                      opacity: reduced || activeFlightId === chapter.id ? 1 : 0.86,
+                    }}
+                    transition={{ duration: reduced ? 0 : 0.42, ease: EASE_EDITORIAL }}
                     className={`w-full max-w-md ${fromLeft ? 'mr-auto' : 'ml-auto'}`}
                   >
                     <SpotlightCard surface="dark" className="tp-glass-dark rounded-3xl p-6 sm:p-8">
@@ -789,14 +748,12 @@ export function LandingPage() {
           })}
         </div>
 
-        {/* Hoja editorial elevada */}
         <div
           id="recorrido"
           ref={sheetRef}
-          data-flight-id="sheet"
           className="tp-sheet-over-stage relative border-t border-tp-line bg-tp-bg"
         >
-          {/* Recorrido interactivo de 5 etapas */}
+          <span aria-hidden="true" className="pointer-events-none absolute top-0 h-px w-px" />
           <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 md:py-24 lg:px-8">
             <motion.div
               initial={reduced ? undefined : { opacity: 0, y: 24 }}
@@ -913,7 +870,6 @@ export function LandingPage() {
             </div>
           </section>
 
-          {/* Bento Grid de audiencias */}
           <section id="ecosistema" className="border-t border-tp-line bg-tp-white py-16 md:py-24">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <div className="grid grid-cols-1 items-end gap-6 border-b border-tp-line pb-8 md:grid-cols-12">
@@ -1024,7 +980,7 @@ export function LandingPage() {
                         Abastecimiento trazable y compatible.
                       </h3>
                       <p className="mt-2 text-sm leading-relaxed text-tp-muted">
-                        Demanda recurrente validada por reglas deterministas con constancia digital
+                        Demanda recurrente con constancia digital
                         PDF + QR en cada entrega.
                       </p>
                     </div>
@@ -1041,21 +997,7 @@ export function LandingPage() {
                   </SpotlightCard>
 
                   <Card tone="ice" className="sm:col-span-2">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                      <div className="flex items-start gap-2.5">
-                        <Layers className="mt-0.5 h-4 w-4 shrink-0 text-tp-petrol" />
-                        <div>
-                          <p className="text-sm font-bold text-tp-ink">
-                            <span className="tp-num">
-                              {attribution.buildingCount.toLocaleString('es-CO')}
-                            </span>{' '}
-                            edificios OSM 3D
-                          </p>
-                          <p className="mt-0.5 text-xs text-tp-muted">
-                            Cartografía real de Cartagena con modo offline y fallback Canvas.
-                          </p>
-                        </div>
-                      </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div className="flex items-start gap-2.5">
                         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-tp-ocean" />
                         <div>
@@ -1081,54 +1023,90 @@ export function LandingPage() {
             </div>
           </section>
 
-          <section className="bg-tp-bg px-6 py-16 text-tp-petrol">
-            <div className="mx-auto max-w-6xl space-y-6">
-              <h2 className="text-3xl font-bold">Dos fuentes. Dos resultados. Una plataforma.</h2>
-              <p>
-                La oferta dispersa y los requisitos de compra dificultan conectar a generadores,
-                recicladores e industria. Cada recorrido conserva sus pesos, responsables y
-                soportes.
-              </p>
-              <div className="grid gap-6 md:grid-cols-2">
-                <article className="tp-surface space-y-3 p-6">
+          <section
+            aria-labelledby="cierre-portada"
+            className="border-t border-tp-line bg-tp-bg px-4 pb-20 pt-12 text-tp-petrol sm:px-6 md:pb-28"
+          >
+            <div className="mx-auto max-w-7xl lg:px-2">
+              <motion.header
+                initial={reduced ? undefined : { opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.35 }}
+                transition={{ duration: 0.45, ease: EASE_EDITORIAL }}
+                className="max-w-3xl space-y-4"
+              >
+                <h2 id="cierre-portada" className="scroll-mt-28 text-3xl font-bold tracking-tight sm:text-5xl">
+                  Abastecimiento y recuperación de plástico en Cartagena
+                </h2>
+                <p className="max-w-2xl text-base leading-relaxed text-tp-muted sm:text-lg">
+                  Trazaplastic conecta a quienes generan, recuperan y compran material. Cada
+                  recorrido conserva el registro de los pesos, los responsables y las evidencias.
+                </p>
+              </motion.header>
+              <motion.div
+                initial={reduced ? undefined : { opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ duration: 0.45, ease: EASE_EDITORIAL }}
+                className="mt-9 grid gap-4 md:grid-cols-2"
+              >
+                <article className="tp-surface space-y-3 p-6 sm:p-8">
+                  <Factory className="h-6 w-6 text-tp-ocean" aria-hidden="true" />
                   <h3 className="text-xl font-bold">Abastecimiento comercial</h3>
-                  <p>
+                  <p className="leading-relaxed text-tp-muted">
                     Hoteles, restaurantes y empresas verifican sus acuerdos. Los recuperadores
                     clasifican y pesan cada lote. El comprador define requisitos y confirma los
                     kilos que acepta.
                   </p>
                 </article>
-                <article className="tp-surface space-y-3 p-6">
+                <article className="tp-surface space-y-3 p-6 sm:p-8">
+                  <Recycle className="h-6 w-6 text-tp-success" aria-hidden="true" />
                   <h3 className="text-xl font-bold">Recuperación ambiental</h3>
-                  <p>
+                  <p className="leading-relaxed text-tp-muted">
                     Aliados y gestores organizan jornadas en playas, caños y puntos críticos.
                     Documentan por separado los materiales con potencial, los rechazos y sus
                     destinos.
                   </p>
                 </article>
-              </div>
-              <h3 className="text-xl font-bold">Contexto del sector</h3>
-              <p>
-                El censo de Cartagena de 2023 registró 1.987 recicladores, de los cuales 1.131
-                estaban asociados y 856 no pertenecían a una asociación. La afiliación por sí sola
-                no determina la formalización.
-              </p>
-              <p>
-                Colombia registró 1.197.414 toneladas de plásticos aprovechados en 2024, entre ellas
-                395.601 de PET. Estas cifras nacionales son referencias del sector y se excluyen de
-                los indicadores de Trazaplastic.
-              </p>
-              <div className="flex flex-wrap gap-5 text-sm font-bold text-tp-ocean">
-                <a href="https://www.cartagena.gov.co/transparencia/215-politicas-lineamientos-manuales/lineamientos/decreto-1980-30-diciembre-2024-actualizacion-plan-gestion-integral-residuos-solidos-pgirs">
-                  PGIRS de Cartagena
-                </a>
-                <a href="https://www.invemar.org.co/es/web/guest/noticias/-/asset_publisher/k4yPhAR2OUnT/content/invemar-actualiza-diagn%25C3%25B3stico-y-advierte-brechas-cr%25C3%25ADticas-en-la-gesti%25C3%25B3n-de-pl%25C3%25A1sticos-en-cartagena-y-barranquilla">
-                  Diagnóstico INVEMAR
-                </a>
-                <a href="https://www.superservicios.gov.co/sites/default/files/2025-12/Informe-sectorial-de-la-actividad-de-aprovechamiento-2024.pdf">
-                  Superservicios 2024
-                </a>
-              </div>
+              </motion.div>
+              <motion.aside
+                initial={reduced ? undefined : { opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.45, ease: EASE_EDITORIAL }}
+                className="mt-6 rounded-3xl bg-tp-petrol p-6 text-tp-white sm:p-10"
+              >
+                <h3 className="text-xl font-bold text-tp-white sm:text-2xl">Contexto del sector</h3>
+                <div className="mt-6 grid gap-6 sm:grid-cols-2 sm:gap-10">
+                  <div>
+                    <p className="tp-num text-3xl font-bold tracking-tight text-tp-ice sm:text-4xl">1.987</p>
+                    <p className="mt-2 font-medium">Recicladores censados en Cartagena en 2023</p>
+                    <p className="mt-2 text-sm leading-relaxed text-tp-ice/80">
+                      1.131 estaban asociados y 856 no pertenecían a una asociación. La afiliación
+                      por sí sola no determina la formalización.
+                    </p>
+                  </div>
+                  <div className="border-t border-white/15 pt-6 sm:border-l sm:border-t-0 sm:pl-8 sm:pt-0">
+                    <p className="tp-num text-3xl font-bold tracking-tight text-tp-ice sm:text-4xl">1.197.414 t</p>
+                    <p className="mt-2 font-medium">Plásticos aprovechados en Colombia en 2024</p>
+                    <p className="mt-2 text-sm leading-relaxed text-tp-ice/80">
+                      Del total, 395.601 toneladas fueron de PET. Estas cifras nacionales son
+                      referencias del sector y se excluyen de los indicadores de Trazaplastic.
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-7 flex flex-wrap gap-x-5 gap-y-3 border-t border-white/15 pt-5 text-sm font-medium text-tp-ice">
+                  <a className="underline decoration-white/30 underline-offset-4 hover:decoration-white" href="https://www.cartagena.gov.co/transparencia/215-politicas-lineamientos-manuales/lineamientos/decreto-1980-30-diciembre-2024-actualizacion-plan-gestion-integral-residuos-solidos-pgirs">
+                    PGIRS de Cartagena
+                  </a>
+                  <a className="underline decoration-white/30 underline-offset-4 hover:decoration-white" href="https://www.invemar.org.co/es/web/guest/noticias/-/asset_publisher/k4yPhAR2OUnT/content/invemar-actualiza-diagn%25C3%25B3stico-y-advierte-brechas-cr%25C3%25ADticas-en-la-gesti%25C3%25B3n-de-pl%25C3%25A1sticos-en-cartagena-y-barranquilla">
+                    Diagnóstico INVEMAR
+                  </a>
+                  <a className="underline decoration-white/30 underline-offset-4 hover:decoration-white" href="https://www.superservicios.gov.co/sites/default/files/2025-12/Informe-sectorial-de-la-actividad-de-aprovechamiento-2024.pdf">
+                    Superservicios 2024
+                  </a>
+                </div>
+              </motion.aside>
             </div>
           </section>
           <footer className="border-t border-tp-line bg-tp-bg py-8">
@@ -1144,7 +1122,7 @@ export function LandingPage() {
                   Dashboard
                 </Link>
                 <Link to="/mapa" className="hover:text-tp-ink">
-                  Mapa 3D
+                  Mapa
                 </Link>
                 <Link to="/pasaporte" className="hover:text-tp-ink">
                   Pasaporte QR

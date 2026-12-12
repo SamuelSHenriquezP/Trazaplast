@@ -27,14 +27,14 @@ const JURY_GOLDEN_PATH: DemoStep[] = [
     title: 'Dashboard operativo y actividad territorial',
     route: '/dashboard',
     nature: 'Real',
-    description: 'KPIs con separación de veracidad, filtro temporal real y salto directo en 3D a cualquier sector de Cartagena.',
+    description: 'Consulta indicadores por fecha y explora los sectores de Cartagena.',
   },
   {
     step: 2,
-    title: 'Centro de Operaciones 3D y coordenadas',
+    title: 'Mapa de operaciones',
     route: '/mapa',
     nature: 'Real',
-    description: 'Cartografía OSM 3D con 3.303 edificios, sombras de contacto y marcado exacto de puntos o coordenadas.',
+    description: 'Consulta reportes y marca su ubicación en el mapa.',
   },
   {
     step: 3,
@@ -52,7 +52,7 @@ const JURY_GOLDEN_PATH: DemoStep[] = [
   },
   {
     step: 5,
-    title: 'Lotes, consolidación y compatibilidad determinista',
+    title: 'Lotes y requisitos de compra',
     route: '/lotes',
     nature: 'Real',
     description: 'Evalúa criterios (cumple / no_cumple / pendiente), reserva atómicamente y descarga constancia PDF + QR.',
@@ -141,7 +141,7 @@ export function JuryDemoGuide() {
                   to="/"
                   onClick={() => setOpen(false)}
                   className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-tp-ocean hover:bg-tp-ice"
-                  title="Ver portada pública 3D"
+                  title="Ver portada pública"
                 >
                   Portada
                   <ExternalLink className="h-3 w-3" />

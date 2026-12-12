@@ -649,7 +649,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
             minZoom: MIN_ZOOM,
             maxZoom: MAX_ZOOM,
             maxPitch: 68,
-            pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+            pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
             canvasContextAttributes: {
               antialias: true,
               powerPreference: 'high-performance',
@@ -1042,7 +1042,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
           'tp-map-pin group flex cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0 whitespace-nowrap select-none';
         btn.style.zIndex = isSelected ? '20' : '10';
 
-        if (pinLabelsVisible) {
+        if (pinLabelsVisible || item.entityKind === 'collection') {
           const pill = document.createElement('span');
           pill.className =
             'tp-map-pin-pill pointer-events-none block rounded-[8px] px-2.5 py-1 text-left text-[10px] leading-tight font-medium';

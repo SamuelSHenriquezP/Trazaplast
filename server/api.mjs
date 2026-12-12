@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { create, roles, owns, admin, check, last } from '../src/chain/model.ts';
+import { create, roles, owns, admin, check, last, marketStock, ALERT_ROLES, inspectedMaterial } from '../src/chain/model.ts';
 import { createStore } from './firestore.mjs';
 import { handleVisionHttp } from '../functions/dist/index.js';
 const demo = process.argv.includes('--demo');
@@ -18,7 +18,13 @@ function profile(uid, data) {
   return { uid, role: data.role, org: data.orgId || '' };
 }
 function visible(rows, p) {
-  if (p.role === admin) return rows;
+  const canManage = (entry) => p.role === admin || owns(entry, p);
+  const centers = new Map(rows.filter((e) => e.kind === 'acopio').map((e) => [e.id, e]));
+  const orders = new Map(rows.filter((e) => e.kind === 'pedido_acopio').map((e) => [e.id, e]));
+  const canSeeOrder = (order) => {
+    const center = centers.get(order.data.center);
+    return canManage(order) || Boolean(center && canManage(center));
+  };
   const own = new Set(rows.filter((e) => owns(e, p)).map((e) => e.id));
   const shared = new Set(
     rows
@@ -32,6 +38,18 @@ function visible(rows, p) {
       .map((e) => e.parent),
   );
   return rows.flatMap((e) => {
+    if (e.kind === 'acopio' || e.kind === 'producto_acopio') {
+      const data = e.kind === 'producto_acopio'
+        ? { ...e.data, availableKg: String(marketStock(rows, e)) }
+        : e.data;
+      return [canManage(e) ? { ...e, data } : { ...e, data, actor: '', org: '', readers: [] }];
+    }
+    if (e.kind === 'pedido_acopio') return canSeeOrder(e) ? [e] : [];
+    if (e.kind === 'respuesta_acopio') {
+      const order = orders.get(e.parent);
+      return order && canSeeOrder(order) ? [e] : [];
+    }
+    if (p.role === admin) return [e];
     const full = own.has(e.id) || e.readers.includes(p.uid) || own.has(e.parent);
     if (full) return [e];
     const d = e.data;
@@ -63,9 +81,48 @@ function visible(rows, p) {
     return [];
   });
 }
+async function reportAlerts(p) {
+  if (!ALERT_ROLES.includes(p.role)) return [];
+  const recent = await store.db.collection('reports').orderBy('reportedAt', 'desc').limit(60).get();
+  const ids = new Set(recent.docs.map((doc) => doc.get('aiInspectionId'))
+    .filter((id) => typeof id === 'string' && /^[a-zA-Z0-9]{20}$/.test(id)));
+  const inspections = new Map();
+  if (!demo && ids.size) {
+    const refs = [...ids].map((id) => store.db.collection('inspections').doc(id));
+    const snapshots = await store.db.getAll(...refs, {
+      fieldMask: ['ownerUid', 'provider', 'consentAccepted', 'originalOutput'],
+    });
+    for (const snapshot of snapshots) inspections.set(snapshot.id, snapshot.data());
+  }
+  const alerts = recent.docs.flatMap((doc) => {
+    const data = doc.data();
+    const { lat, lon } = data.coords || {};
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < 10.35 || lat > 10.46 || lon < -75.62 || lon > -75.48 ||
+      ['cerrado', 'recuperacion_registrada'].includes(data.reportStatus)) return [];
+    const inspection = inspections.get(data.aiInspectionId);
+    const material = demo
+      ? [data.aiMaterial, data.declaredMaterial].find((item) => typeof item === 'string' && item.trim())?.slice(0, 100) ?? 'Material por identificar'
+      : inspectedMaterial(data, inspection);
+    if (!material) return [];
+    inspections.delete(data.aiInspectionId);
+    return [{
+      id: doc.id,
+      material,
+      coords: { lat: Number(lat.toFixed(3)), lon: Number(lon.toFixed(3)) },
+      risk: data.mapStatus === 'urgente_riesgo' || Boolean(inspection?.originalOutput?.riskFlags?.length),
+      demo,
+    }];
+  });
+  return alerts.length || !demo
+    ? alerts
+    : [{ id: 'alerta-demo-chambacu', material: 'Botellas PET', risk: false, demo: true,
+        coords: { lat: 10.429, lon: -75.541 } }];
+}
 const uuid = /^[0-9a-f-]{36}$/;
-if (demo && !(await store.load()).length) {
-  await (await import('./seed.mjs')).seed(store);
+if (demo) {
+  const { seed, seedMarketplace } = await import('./seed.mjs');
+  if (!(await store.load()).length) await seed(store);
+  await seedMarketplace(store);
 }
 createServer(async (req, res) => {
   if (req.url === '/api/vision' && !demo) return handleVisionHttp(req, res);
@@ -101,7 +158,10 @@ createServer(async (req, res) => {
         res.setHeader('Content-Type', 'image/jpeg');
         return res.end(await store.read(file));
       }
-      return reply({ rows, p, demo });
+      return reply({ rows, p, demo, alerts: await reportAlerts(p).catch((error) => {
+        console.error('No se pudieron consultar las alertas', error.code ?? error.name);
+        return [];
+      }) });
     }
     check(
       req.url === '/api/chain' &&
@@ -133,9 +193,13 @@ createServer(async (req, res) => {
         uploads.push([data[key], bytes]);
       }
     await store.transaction(async (tx) => {
-      const actor = profile(p.uid, await tx.profile(p.uid));
+      const account = await tx.profile(p.uid);
+      const actor = profile(p.uid, account);
       const rows = await tx.load();
       const event = create(rows, actor, kind, parent, data);
+      if (event.kind === 'pedido_acopio' && actor.org && account.organizationName) {
+        event.data.company = account.organizationName;
+      }
       if ((event.kind === 'acuerdo' || event.kind === 'verificar') && event.data.operator) {
         const assigned = profile(event.data.operator, await tx.profile(event.data.operator));
         check(

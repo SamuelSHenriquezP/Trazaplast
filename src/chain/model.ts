@@ -33,6 +33,10 @@ export const permissions: Record<string, string[]> = {
   costo: team,
   factura: team,
   pago: team,
+  acopio: ['GESTOR'],
+  producto_acopio: ['GESTOR'],
+  pedido_acopio: buyer,
+  respuesta_acopio: ['GESTOR'],
 };
 export const modules: Record<string, [string, string[]]> = {
   dashboard: ['Resumen', roles],
@@ -42,6 +46,7 @@ export const modules: Record<string, [string, string[]]> = {
   reportes: ['Cámara y reportes', roles],
   lotes: ['Lotes y QR', trade],
   compradores: ['Compradores', trade],
+  mercado: ['Mercado y acopio', roles],
   compatibilidad: ['Compatibilidad', supply],
   entregas: ['Ofertas y entregas', trade],
   jornadas: ['Jornadas', env],
@@ -63,6 +68,35 @@ export type Entry = {
   org: string;
 };
 export type Person = { uid: string; role: string; org: string };
+export const CHAMBACU = { lat: 10.4266, lon: -75.5401 };
+export const ALERT_ROLES = ['RECUPERADOR', 'GESTOR', 'COMPRADOR', admin];
+export type CollectionAlert = {
+  id: string;
+  material: string;
+  coords: { lat: number; lon: number };
+  risk: boolean;
+  demo: boolean;
+};
+export function inspectedMaterial(report: { reportedByUid?: string; photoConsent?: boolean }, inspection?: {
+  ownerUid?: string;
+  provider?: string;
+  consentAccepted?: boolean;
+  originalOutput?: {
+    imageQuality?: string;
+    findings?: { category: string }[];
+    suggestedMaterial?: string;
+  };
+}) {
+  const result = inspection?.originalOutput;
+  if (!report.reportedByUid || report.reportedByUid !== inspection?.ownerUid ||
+    report.photoConsent !== true || inspection.provider !== 'gemini' || inspection.consentAccepted !== true ||
+    !result || !['adecuada', 'parcial'].includes(result.imageQuality ?? '') ||
+    !result.findings?.some((item) => item.category === 'plastico')) return null;
+  return result.suggestedMaterial?.trim().slice(0, 120) || null;
+}
+export function directionsTo({ lat, lon }: { lat: number; lon: number }) {
+  return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(lat + ',' + lon);
+}
 export const materials = ['PET', 'PEAD', 'PEBD', 'PP', 'PVC', 'Otros', 'Desconocido'];
 export const contracts = [
   'Sin acuerdo conocido',
@@ -98,6 +132,15 @@ const evidence = { proof: 'Documento o referencia verificable' },
     destination: 'Destino del rechazo y soporte?',
   };
 export const fields: Record<string, Record<string, string | string[]>> = {
+  acopio: { name: 'Centro de acopio', ...place },
+  producto_acopio: {
+    material: materials,
+    form: classification.form,
+    kg: 'Cantidad disponible (kg)|kg',
+    price: 'Precio por kg en COP|n',
+  },
+  pedido_acopio: { kg: 'Cantidad solicitada (kg)|kg' },
+  respuesta_acopio: { decision: ['Aceptado', 'Rechazado'] },
   organizacion: {
     name: 'Nombre o razón social',
     identity: 'Identificación',
@@ -248,6 +291,10 @@ export const labels: Data = {
   request: 'Requerimiento',
 };
 export const titles: Data = {
+  acopio: 'Centro de acopio',
+  producto_acopio: 'Material ofrecido',
+  pedido_acopio: 'Pedido',
+  respuesta_acopio: 'Respuesta del centro',
   organizacion: 'Vinculación',
   validar: 'Validación',
   fuente: 'Fuente',
@@ -310,6 +357,13 @@ export function match(l: Data, b: Data, day = today()) {
 export const last = (rows: Entry[], id: string, kind?: string) =>
   rows.filter((e) => e.parent === id && (!kind || e.kind === kind)).at(-1);
 export const value = (d: Data | undefined, key: string) => Number(d?.[key] || 0);
+export function marketStock(rows: Entry[], product: Entry) {
+  const reserved = rows
+    .filter((e) => e.kind === 'pedido_acopio' && e.parent === product.id)
+    .filter((e) => last(rows, e.id, 'respuesta_acopio')?.data.decision !== 'Rechazado')
+    .reduce((sum, order) => sum + value(order.data, 'kg'), 0);
+  return Math.max(0, +(value(product.data, 'kg') - reserved).toFixed(3));
+}
 export function ledger(rows: Entry[], root: Entry) {
   const events = rows.filter((e) => e.parent === root.id);
   const sum = (k: string) =>
@@ -473,9 +527,31 @@ export function create(
   if (data.gross) check(net(data) > 0, 'La tara debe ser inferior al peso bruto');
   const readers = new Set([p.uid]);
   const r = rows.find((x) => x.id === parent);
-  if (['organizacion', 'fuente', 'requisito', 'jornada'].includes(kind))
+  if (['organizacion', 'fuente', 'requisito', 'jornada', 'acopio'].includes(kind)) {
     check(parent === null, 'Registro inicial inválido');
-  else {
+    if (kind === 'acopio') {
+      const lat = value(data, 'lat'), lon = value(data, 'lng');
+      check(lat >= 10.35 && lat <= 10.46 && lon >= -75.62 && lon <= -75.48, 'Ubica el centro dentro del área del mapa de Cartagena');
+    }
+  } else if (kind === 'producto_acopio') {
+    check(r?.kind === 'acopio' && (p.role === admin || owns(r, p)), 'Centro de acopio no autorizado');
+    check(Number.isSafeInteger(value(data, 'price')) && value(data, 'price') > 0, 'El precio debe ser positivo en COP');
+    readers.add(r.actor);
+  } else if (kind === 'pedido_acopio') {
+    check(r?.kind === 'producto_acopio', 'Material no disponible');
+    const center = rows.find((e) => e.kind === 'acopio' && e.id === r.parent);
+    check(center && (p.role === admin || !owns(center, p)), 'Centro de acopio no disponible');
+    check(value(data, 'kg') <= marketStock(rows, r), 'La cantidad supera la disponibilidad');
+    Object.assign(data, { price: r.data.price, material: r.data.material, center: center.id });
+    readers.add(center.actor);
+  } else if (kind === 'respuesta_acopio') {
+    check(r?.kind === 'pedido_acopio', 'Pedido no disponible');
+    const center = rows.find((e) => e.kind === 'acopio' && e.id === r.data.center);
+    check(center && (p.role === admin || owns(center, p)), 'Centro de acopio no autorizado');
+    check(!last(rows, r.id, 'respuesta_acopio'), 'El pedido ya fue respondido');
+    readers.add(r.actor);
+    readers.add(center.actor);
+  } else {
     check(r && authorize(rows, p, r, kind), 'Estado o responsable incorrecto');
     readers.add(r.actor);
     const prev = (k: string) => last(rows, r.id, k)?.data;

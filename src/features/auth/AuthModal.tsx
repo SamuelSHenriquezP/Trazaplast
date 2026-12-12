@@ -1,11 +1,13 @@
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { LogIn, LogOut, ShieldCheck, UserPlus } from 'lucide-react';
-import { Button } from '@/components/Button';
+import { LogIn, LogOut, UserPlus } from 'lucide-react';
+import { Button, ButtonLink } from '@/components/Button';
 import { Modal } from '@/components/Modal';
 import { useToast } from '@/components/ToastProvider';
 import { isFirebaseConfigured } from '@/services/firebase/environment';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
+
+const MIN_REGISTRATION_PASSWORD_LENGTH = 8;
 
 interface AuthModalProps {
   open: boolean;
@@ -18,6 +20,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
   const navigate = useNavigate();
   const { notify } = useToast();
   const firebaseReady = isFirebaseConfigured();
+  const isDemo = import.meta.env.MODE === 'demo';
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [email, setEmail] = useState('');
@@ -63,7 +66,11 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
         }
         await api.registerWithFirebase({ email, password, displayName });
         localStorage.setItem('tp-purpose:' + email.trim().toLowerCase(), purpose);
-        setNotice('Revisa tu correo y confirma la dirección antes de iniciar sesión.');
+        setNotice(
+          isDemo
+            ? 'Abre el enlace de verificación que aparece en la terminal de la demo y vuelve a iniciar sesión.'
+            : 'Revisa tu correo y confirma la dirección antes de iniciar sesión.',
+        );
         setMode('login');
         return;
       }
@@ -73,7 +80,9 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
           : await api.loginWithFirebase({ email, password });
       if (!verified) {
         setNotice(
-          'Te enviamos un enlace de verificación. Confirma tu correo y vuelve a iniciar sesión.',
+          isDemo
+            ? 'El enlace de verificación está en la terminal de la demo.'
+            : 'Te enviamos un enlace de verificación. Confirma tu correo y vuelve a iniciar sesión.',
         );
         return;
       }
@@ -121,20 +130,30 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
 
   if (authProfile)
     return (
-      <Modal open={open} onClose={onClose} title="Tu cuenta">
+      <Modal open={open} onClose={onClose} title={initialMode === 'register' ? 'Crear otra cuenta' : 'Tu cuenta'}>
         <p className="text-sm break-all">{authProfile.email}</p>
         <p className="mb-4 text-sm">{authProfile.badgeText}</p>
-        <Button
-          variant="secondary"
-          onClick={async () => {
-            await (await import('@/services/firebase/authService')).logoutFromFirebase();
-            onClose();
-            notify({ tone: 'info', title: 'Sesión cerrada' });
-          }}
-          icon={<LogOut className="h-4 w-4" />}
-        >
-          Cerrar sesión
-        </Button>
+        {initialMode === 'register' && (
+          <p className="mb-4 text-sm text-tp-muted">
+            Cierra tu sesión para continuar con el registro de otra cuenta.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-3">
+          <ButtonLink to="/dashboard" variant="primary" onClick={onClose}>
+            Ir a mi panel
+          </ButtonLink>
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              await (await import('@/services/firebase/authService')).logoutFromFirebase();
+              if (initialMode !== 'register') onClose();
+              notify({ tone: 'info', title: 'Sesión cerrada' });
+            }}
+            icon={<LogOut className="h-4 w-4" />}
+          >
+            Cerrar sesión
+          </Button>
+        </div>
       </Modal>
     );
 
@@ -145,6 +164,11 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
       title={mode === 'login' ? 'Ingresar a Trazaplastic' : 'Crear cuenta'}
     >
       <div className="space-y-4">
+        {isDemo && (
+          <p className="rounded-xl bg-tp-ice p-3 text-xs text-tp-ink">
+            Estás en la demostración. Usa una cuenta de prueba o registra un correo ficticio.
+          </p>
+        )}
         {!firebaseReady && (
           <div className="rounded-xl border border-tp-amber/50 bg-tp-sand/60 p-3 text-xs text-tp-ink">
             El acceso está temporalmente fuera de servicio. No se abrirá una sesión local.
@@ -250,11 +274,15 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
               id="auth-password"
               type="password"
               required
-              minLength={mode === 'register' ? 12 : 1}
+              minLength={mode === 'register' ? MIN_REGISTRATION_PASSWORD_LENGTH : 1}
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'register' ? 'Mínimo 12 caracteres' : 'Contraseña'}
+              placeholder={
+                mode === 'register'
+                  ? `Mínimo ${MIN_REGISTRATION_PASSWORD_LENGTH} caracteres`
+                  : 'Contraseña'
+              }
               className="min-h-11 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
             />
           </div>
@@ -275,10 +303,10 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
             }
           >
             {submitting
-              ? 'Conectando con Firebase...'
+              ? 'Un momento…'
               : mode === 'login'
                 ? 'Iniciar sesión'
-                : 'Crear cuenta en Firebase'}
+                : 'Crear cuenta'}
           </Button>
           {mode === 'login' && (
             <button
@@ -308,12 +336,6 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
           </Button>
         )}
 
-        <div className="flex items-center justify-between border-t border-tp-line pt-3 text-[11px] text-tp-muted">
-          <span className="inline-flex items-center gap-1">
-            <ShieldCheck className="h-3.5 w-3.5 text-tp-success" />
-            Firebase Auth + reglas por rol
-          </span>
-        </div>
       </div>
     </Modal>
   );

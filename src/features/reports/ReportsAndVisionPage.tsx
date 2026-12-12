@@ -1,7 +1,6 @@
-import { useNavigate } from 'react-router-dom';
-import { allowed, supply, env } from '@/chain/model';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { allowed, directionsTo, supply, env } from '@/chain/model';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -30,7 +29,7 @@ import { SegmentedControl } from '@/components/SegmentedControl';
 import { useToast } from '@/components/ToastProvider';
 import { TruthBadge } from '@/components/TruthBadge';
 import { useMapCamera } from '@/features/map/MapCameraContext';
-import { ZERO_PADDING, formatCoordsLabel } from '@/features/map/mapConstants';
+import { ZERO_PADDING, formatCoordsLabel, parseCoordinatesInput } from '@/features/map/mapConstants';
 import { findNearestZone } from '@/lib/geoProjection';
 import { DURATION, EASE_EDITORIAL, LAYOUT_IDS, pageTransition } from '@/lib/motion';
 import { createAIProvider, validateAndCompressImage } from '@/services/ai/aiProvider';
@@ -43,6 +42,55 @@ import {
 } from '@/types/domain';
 
 type VisionTab = 'escaner' | 'reporte' | 'laboratorio';
+
+function isInCartagena({ lon, lat }: Coordinates) {
+  return lon >= -75.62 && lon <= -75.48 && lat >= 10.35 && lat <= 10.46;
+}
+
+function isUsableReportPhoto(inspection: VisionInspection | null) {
+  return Boolean(inspection && inspection.imageQuality !== 'insuficiente' &&
+    !inspection.promptInjectionDetected && inspection.findings.some((item) => item.category === 'plastico'));
+}
+
+function AnalysisPhoto({ url, inspection }: { url: string; inspection: VisionInspection }) {
+  return (
+    <figure className="overflow-hidden rounded-xl border border-tp-line bg-tp-white">
+      <div className="relative mx-auto w-fit max-w-full overflow-hidden bg-tp-petrol">
+        <img src={url} alt="Foto analizada con las zonas señaladas" className="block max-h-[460px] max-w-full" />
+        {inspection.findings.filter((finding) => finding.category !== 'otro').map((finding, index) => (
+          <div
+            key={finding.id}
+            aria-hidden="true"
+            className={`pointer-events-none absolute rounded-md border-2 ${finding.category === 'riesgo' ? 'border-tp-coral bg-tp-coral/10' : 'border-[#90e2b3] bg-[#90e2b3]/10'}`}
+            style={{
+              left: `${finding.x}%`, top: `${finding.y}%`,
+              width: `${Math.min(finding.width, 100 - finding.x)}%`,
+              height: `${Math.min(finding.height, 100 - finding.y)}%`,
+            }}
+          >
+            <span className="absolute top-0 left-0 rounded-br bg-tp-petrol px-1.5 py-0.5 text-xs font-bold text-white">{index + 1}</span>
+          </div>
+        ))}
+      </div>
+      <figcaption className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-bold">{inspection.suggestedMaterial}</p>
+          <TruthBadge kind={inspection.isSimulated ? 'simulated' : 'ai'} />
+        </div>
+        <p className="text-sm text-tp-muted">{inspection.stage1SceneSummary}</p>
+        {inspection.findings.length > 0 && (
+          <ol className="grid gap-2 text-sm sm:grid-cols-2">
+            {inspection.findings.filter((finding) => finding.category !== 'otro').map((finding, index) => (
+              <li key={finding.id} className="rounded-lg bg-tp-bg px-3 py-2">
+                <span className="mr-2 font-bold text-tp-ocean">{index + 1}</span>{finding.label}
+              </li>
+            ))}
+          </ol>
+        )}
+      </figcaption>
+    </figure>
+  );
+}
 
 function buildDemoSamplePhoto(label: string, accent: string): string {
   if (typeof document === 'undefined') return 'data:image/png;base64,iVBORw0KGgo=';
@@ -57,7 +105,6 @@ function buildDemoSamplePhoto(label: string, accent: string): string {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 640, 420);
 
-  // Siluetas estilizadas de botellas para demostración sin webcam
   ctx.fillStyle = accent;
   ctx.globalAlpha = 0.25;
   ctx.fillRect(90, 110, 270, 190);
@@ -79,6 +126,11 @@ function buildDemoSamplePhoto(label: string, accent: string): string {
 
 export function ReportsAndVisionPage() {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const draft = state?.reportDraft as
+    | { coords: Coordinates; title: string; material: string; description: string }
+    | undefined;
+  const isDemo = import.meta.env.MODE === 'demo';
   const {
     currentRole,
     currentUser,
@@ -92,22 +144,29 @@ export function ReportsAndVisionPage() {
   const { notify } = useToast();
   const aiProvider = useMemo(() => createAIProvider(), []);
 
-  const [tab, setTab] = useState<VisionTab>(currentRole === 'CIUDADANO' ? 'reporte' : 'escaner');
+  const [tab, setTab] = useState<VisionTab>(
+    draft || currentRole === 'CIUDADANO' ? 'reporte' : 'escaner',
+  );
 
-  // --- TAB 1: ESCÁNER Y CÁMARA ASISTIDA ---
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraRequestRef = useRef(0);
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanPhotoUrl, setScanPhotoUrl] = useState<string | null>(null);
+  const [scanCoords, setScanCoords] = useState<Coordinates | null>(null);
+  const [scanLocating, setScanLocating] = useState(false);
+  const locationRequests = useRef({ scan: 0, report: 0 });
   const [, setScanFileName] = useState<string>('captura-campo.jpg');
-  const [scanConsent, setScanConsent] = useState(true);
+  const [scanConsent, setScanConsent] = useState(false);
   const [scanHint, setScanHint] = useState('');
   const [scanLoading, setScanLoading] = useState(false);
+  const [scanUploading, setScanUploading] = useState(false);
   const [scanResult, setScanResult] = useState<VisionInspection | null>(null);
   const [scanConfirmed, setScanConfirmed] = useState(false);
 
-  // Formulario inteligente de recuperación (con fallback manual 100%)
   const [lotMaterial, setLotMaterial] = useState('PET transparente');
   const [lotColor, setLotColor] = useState('Transparente');
   const [lotPresentation, setLotPresentation] = useState('En sacos compactados');
@@ -115,22 +174,26 @@ export function ReportsAndVisionPage() {
   const [lotWeightKg, setLotWeightKg] = useState<number>(0);
   const [aiSuggestedFields, setAiSuggestedFields] = useState(false);
 
-  // --- TAB 2: REPORTE CIUDADANO (3 PASOS) ---
   const [reportStep, setReportStep] = useState<1 | 2 | 3>(1);
   const [repPhotoUrl, setRepPhotoUrl] = useState<string | null>(null);
   const [repPhotoMeta, setRepPhotoMeta] = useState<string>('');
-  const [repConsent, setRepConsent] = useState(true);
-  const [repTitle, setRepTitle] = useState('');
-  const [repMaterial, setRepMaterial] = useState('Botellas PET transparentes');
-  const [repDesc, setRepDesc] = useState('');
-  const [repSectorId, setRepSectorId] = useState('bocagrande');
-  const [repCoords, setRepCoords] = useState<Coordinates>({ lon: -75.553918, lat: 10.406583 });
+  const [repConsent, setRepConsent] = useState(false);
+  const [repTitle, setRepTitle] = useState(draft?.title ?? '');
+  const [repMaterial, setRepMaterial] = useState(draft?.material ?? 'Botellas PET transparentes');
+  const [repDesc, setRepDesc] = useState(draft?.description ?? '');
+  const [repCoords, setRepCoords] = useState<Coordinates | null>(
+    draft?.coords && isInCartagena(draft.coords) ? draft.coords : null,
+  );
+  const [repApproximate, setRepApproximate] = useState(false);
+  const [repManualCoords, setRepManualCoords] = useState('');
+  const [repPhotoLoading, setRepPhotoLoading] = useState(false);
+  const [repError, setRepError] = useState('');
   const [repLocating, setRepLocating] = useState(false);
   const [repCreatedCode, setRepCreatedCode] = useState<string | null>(null);
   const [repAnalyzing, setRepAnalyzing] = useState(false);
   const [repInspection, setRepInspection] = useState<VisionInspection | null>(null);
+  const repZone = repCoords ? findNearestZone(repCoords.lon, repCoords.lat, zones) : null;
 
-  // --- TAB 3: LABORATORIO VISUAL (3 ETAPAS) ---
   const [selectedInspectionId, setSelectedInspectionId] = useState<string>(
     inspections[0]?.id ?? '',
   );
@@ -138,11 +201,10 @@ export function ReportsAndVisionPage() {
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null);
   const [labPhotoUrl, setLabPhotoUrl] = useState<string | null>(null);
   const [labHint, setLabHint] = useState('');
-  const [labConsent, setLabConsent] = useState(true);
+  const [labConsent, setLabConsent] = useState(false);
   const [labRunning, setLabRunning] = useState(false);
   const [labError, setLabError] = useState<string | null>(null);
 
-  // Revisión humana ADMIN
   const [reviewDecision, setReviewDecision] = useState<
     'aprobado' | 'corregido' | 'requiere_inspeccion_campo'
   >('aprobado');
@@ -159,34 +221,45 @@ export function ReportsAndVisionPage() {
     });
   }, [applyStage]);
 
-  useEffect(() => {
-    return () => {
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-    };
-  }, []);
-
-  const stopCamera = () => {
+  const releaseCamera = useCallback(() => {
+    cameraRequestRef.current += 1;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+  }, []);
+
+  const stopCamera = useCallback(() => {
+    releaseCamera();
+    setCameraStarting(false);
+    setCameraReady(false);
     setCameraActive(false);
-  };
+  }, [releaseCamera]);
 
   useEffect(() => {
-    if (tab !== 'escaner' && cameraActive) {
-      stopCamera();
-    }
-  }, [tab, cameraActive]);
+    stopCamera();
+    setCameraError(null);
+    return releaseCamera;
+  }, [tab, reportStep, stopCamera, releaseCamera]);
 
-  // Conectar MediaStream al <video> una vez montado en DOM
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) stopCamera();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [stopCamera]);
+
   useEffect(() => {
     if (!cameraActive || !streamRef.current || !videoRef.current) return;
     const video = videoRef.current;
+    const request = cameraRequestRef.current;
     video.srcObject = streamRef.current;
     void video.play().catch(() => {
-      setCameraError('No se pudo reproducir la vista previa de cámara.');
+      if (request !== cameraRequestRef.current) return;
+      stopCamera();
+      setCameraError('No se pudo mostrar la cámara. Puedes volver a intentarlo o subir una foto.');
     });
-  }, [cameraActive]);
+  }, [cameraActive, stopCamera]);
 
   useEffect(() => {
     setSelectedFindingId(null);
@@ -196,38 +269,71 @@ export function ReportsAndVisionPage() {
   }, [selectedInspectionId]);
 
   const startCamera = async () => {
+    if (cameraStarting || cameraActive) return;
     setCameraError(null);
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Cámara no disponible en este navegador. Usa subir foto o muestra local.');
+      setCameraError('La cámara no está disponible en este navegador. Puedes subir una foto.');
       return;
     }
+    const request = ++cameraRequestRef.current;
+    setCameraStarting(true);
     try {
       streamRef.current?.getTracks().forEach((t) => t.stop());
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
         audio: false,
       });
+      if (request !== cameraRequestRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
+      stream.getVideoTracks().forEach((track) => {
+        track.addEventListener('ended', () => {
+          if (request !== cameraRequestRef.current) return;
+          stopCamera();
+          setCameraError('La cámara se desconectó. Puedes volver a abrirla o subir una foto.');
+        }, { once: true });
+      });
       setCameraActive(true);
-    } catch {
+    } catch (error) {
+      if (request !== cameraRequestRef.current) return;
       setCameraError(
-        'Permiso de cámara denegado. Puedes cargar una foto o usar el formulario manual.',
+        error instanceof DOMException && error.name === 'NotAllowedError'
+          ? 'No se concedió permiso para la cámara. Puedes cambiarlo en el navegador o subir una foto.'
+          : 'No se pudo abrir la cámara. Comprueba si otra aplicación la está usando o sube una foto.',
       );
+    } finally {
+      if (request === cameraRequestRef.current) setCameraStarting(false);
     }
   };
 
   const captureFromCamera = () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video?.videoWidth || !video.videoHeight || video.readyState < 2) return;
+    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    setScanPhotoUrl(canvas.toDataURL('image/jpeg', 0.82));
-    setScanFileName(`camara-${Date.now()}.jpg`);
+    const photo = canvas.toDataURL('image/jpeg', 0.82);
+    if (tab === 'reporte') {
+      setRepPhotoUrl(photo);
+      setRepPhotoMeta('Foto tomada con la cámara');
+      setRepInspection(null);
+      setRepConsent(false);
+      setRepError('');
+    } else {
+      setScanPhotoUrl(photo);
+      setScanFileName(`camara-${Date.now()}.jpg`);
+      setScanResult(null);
+      setScanConfirmed(false);
+      setScanConsent(false);
+    }
     stopCamera();
+    locatePhoto(tab === 'reporte' ? 'report' : 'scan');
   };
 
   const handleUploadScanPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -235,18 +341,23 @@ export function ReportsAndVisionPage() {
     e.target.value = '';
     if (!file) return;
     stopCamera();
+    setScanUploading(true);
     try {
       const compressed = await validateAndCompressImage(file);
+      resetPhotoLocation('scan');
       setScanPhotoUrl(compressed.dataUrl);
       setScanFileName(file.name);
       setScanResult(null);
       setScanConfirmed(false);
+      setScanConsent(false);
     } catch (err) {
       notify({
         tone: 'error',
         title: 'Fotografía rechazada',
         description: err instanceof Error ? err.message : 'Archivo inválido.',
       });
+    } finally {
+      setScanUploading(false);
     }
   };
 
@@ -313,131 +424,148 @@ export function ReportsAndVisionPage() {
       },
     });
   };
-  // --- REPORTE CIUDADANO ---
   const handleUploadReportPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    const fromCamera = e.currentTarget.hasAttribute('capture');
+    e.target.value = '';
     if (!file) return;
+    stopCamera();
+    setRepPhotoLoading(true);
+    resetPhotoLocation('report');
+    setRepPhotoUrl(null);
+    setRepInspection(null);
+    setRepConsent(false);
+    setRepError('');
     try {
       const c = await validateAndCompressImage(file);
       setRepPhotoUrl(c.dataUrl);
-      setRepPhotoMeta(`${file.name} · ${c.width}×${c.height} px · ${c.sizeKb} KB (comprimida)`);
+      setRepPhotoMeta(file.name);
+      if (fromCamera) locatePhoto('report');
     } catch (err) {
-      notify({
-        tone: 'error',
-        title: 'Imagen no válida',
-        description: err instanceof Error ? err.message : 'Verifica formato y tamaño.',
-      });
+      setRepError(err instanceof Error ? err.message : 'No se pudo abrir la foto.');
+    } finally {
+      setRepPhotoLoading(false);
     }
   };
 
-  const handleReportGeolocate = () => {
+  const setReportLocation = (coords: Coordinates, approximate = false) => {
+    setRepCoords(coords);
+    setRepApproximate(approximate);
+    setRepError('');
+  };
+
+  const resetPhotoLocation = (target: 'report' | 'scan') => {
+    locationRequests.current[target]++;
+    if (target === 'scan') {
+      setScanCoords(null);
+      setScanLocating(false);
+    } else {
+      setRepLocating(false);
+      setRepCoords(draft?.coords && isInCartagena(draft.coords) ? draft.coords : null);
+      setRepApproximate(false);
+    }
+  };
+
+  const locatePhoto = (target: 'report' | 'scan', retry = false) => {
+    if (!retry) resetPhotoLocation(target);
+    const request = ++locationRequests.current[target];
+    const setLocating = target === 'scan' ? setScanLocating : setRepLocating;
+    if (target === 'report') setRepError('');
     if (!('geolocation' in navigator)) {
-      notify({
-        tone: 'warning',
-        title: 'GPS no disponible',
-        description: 'Selecciona el sector de Cartagena manualmente.',
-      });
+      if (target === 'report') setRepError('La ubicación automática no está disponible. Escribe las coordenadas o elige un sector.');
       return;
     }
-    setRepLocating(true);
+    setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setRepLocating(false);
+        if (locationRequests.current[target] !== request) return;
+        setLocating(false);
         const lon = Math.round(pos.coords.longitude * 1e6) / 1e6;
         const lat = Math.round(pos.coords.latitude * 1e6) / 1e6;
-        const inCartagena = lon >= -75.62 && lon <= -75.48 && lat >= 10.35 && lat <= 10.46;
-        if (!inCartagena) {
-          notify({
-            tone: 'info',
-            title: 'Ubicación fuera de Cartagena',
-            description: 'Se mantuvo la selección manual del sector en Cartagena.',
-          });
+        if (target === 'scan') {
+          setScanCoords({ lon, lat });
           return;
         }
-        const nearest = findNearestZone(lon, lat, zones);
-        setRepCoords({ lon, lat });
-        if (nearest) setRepSectorId(nearest.id);
-        notify({
-          tone: 'success',
-          title: `Ubicación capturada (${nearest?.name ?? 'Cartagena'})`,
-        });
+        if (!isInCartagena({ lon, lat })) {
+          setRepError('Tu ubicación actual está fuera del área del mapa. Indica dónde están los residuos en Cartagena.');
+          return;
+        }
+        setReportLocation({ lon, lat });
       },
-      () => {
-        setRepLocating(false);
-        notify({
-          tone: 'warning',
-          title: 'Permiso GPS denegado',
-          description: 'Usa el selector de sector manual.',
-        });
+      (error) => {
+        if (locationRequests.current[target] !== request) return;
+        setLocating(false);
+        if (target === 'scan') return;
+        setRepError(
+          error.code === 1
+            ? 'Se bloqueó el permiso de ubicación. Actívalo o indica la ubicación manualmente.'
+            : 'No pudimos obtener tu ubicación. Inténtalo otra vez o indícala manualmente.',
+        );
       },
       { enableHighAccuracy: true, timeout: 7000 },
     );
   };
 
-  const handleSubmitCitizenReport = async () => {
-    const zone = zones.find((z) => z.id === repSectorId) ?? zones[0];
-    let inspection: VisionInspection | null = null;
-
-    if (repPhotoUrl && repConsent) {
-      setRepAnalyzing(true);
-      try {
-        inspection = await aiProvider.analyzeImage({
-          imageDataUrl: repPhotoUrl,
-          mode: 'deep_3_stage',
-          consentAccepted: true,
-          contextHint: `${repTitle} ${repDesc}`,
-        });
-        setRepInspection(inspection);
-      } catch (err) {
-        notify({
-          tone: 'error',
-          title: 'Error al analizar fotografía',
-          description: err instanceof Error ? err.message : 'Se guardará el reporte sin IA.',
-        });
-      } finally {
-        setRepAnalyzing(false);
-      }
-    }
-
-    const created = await addReportPoint({
-      title: repTitle || `Reporte en ${zone?.name ?? 'Cartagena'}`,
-      coords: repCoords,
-      sectorId: zone?.id ?? 'bocagrande',
-      zoneCategory: zone?.zoneCategory ?? 'playa',
-      declaredMaterial: inspection?.suggestedMaterial ?? repMaterial,
-      description: repDesc || 'Acumulación de residuos plásticos reportada por ciudadanía.',
-      mapStatus: inspection?.requiresSpecializedReview ? 'urgente_riesgo' : 'pendiente',
-      photoDataUrl: repPhotoUrl ?? undefined,
-      photoConsent: repConsent,
-      aiInspectionId: inspection?.id,
-      aiSummary: inspection?.stage1SceneSummary,
-      aiRecommendation: inspection?.stage3CriticalReview,
-      aiSimulated: inspection?.isSimulated,
-    });
-    if (!created) {
-      notify({
-        tone: 'error',
-        title: 'No se guardó el cambio. Verifica tus permisos y vuelve a intentarlo.',
+  const analyzeReportPhoto = async () => {
+    if (repAnalyzing || !repPhotoUrl || !repConsent) return;
+    setRepInspection(null);
+    setRepError('');
+    setRepAnalyzing(true);
+    try {
+      const result = await aiProvider.analyzeImage({
+        imageDataUrl: repPhotoUrl,
+        mode: 'deep_3_stage',
+        consentAccepted: true,
       });
-      return;
+      setRepInspection(result);
+      if (!isUsableReportPhoto(result))
+        setRepError('La foto no permite identificar plástico con claridad. Toma otra foto con buena luz.');
+    } catch {
+      setRepError('No pudimos analizar la foto. Intenta de nuevo. El reporte aún no se ha enviado.');
+    } finally {
+      setRepAnalyzing(false);
     }
-
-    if (inspection) {
-      saveVisionInspection({ ...inspection, reportId: created.id });
-      setSelectedInspectionId(inspection.id);
-    }
-
-    setRepCreatedCode(created.code);
-    setReportStep(3);
-    notify({
-      tone: 'success',
-      title: `Reporte ${created.code} publicado`,
-      description:
-        'Ya aparece en el Mapa 3D. No suma kg recuperados hasta que se registre un lote.',
-    });
   };
 
-  // --- LABORATORIO VISUAL 3 ETAPAS ---
+  const handleSubmitCitizenReport = async () => {
+    if (repAnalyzing || repLocating || !repCoords || !repZone || !repPhotoUrl || !repConsent ||
+      !repInspection || !isUsableReportPhoto(repInspection)) return;
+    setRepError('');
+    setRepAnalyzing(true);
+    const inspection = repInspection;
+    try {
+      const created = await addReportPoint({
+        title: repTitle || `Reporte en ${repZone.name}`,
+        coords: repCoords,
+        sectorId: repZone.id,
+        zoneCategory: repZone.zoneCategory,
+        declaredMaterial: repMaterial,
+        description: repDesc || 'Acumulación de residuos plásticos reportada por ciudadanía.',
+        mapStatus: inspection.requiresSpecializedReview ? 'urgente_riesgo' : 'pendiente',
+        photoDataUrl: repPhotoUrl,
+        photoConsent: true,
+        aiInspectionId: inspection.id,
+        aiMaterial: inspection.suggestedMaterial,
+        aiSummary: inspection.stage1SceneSummary,
+        aiRecommendation: inspection.stage3CriticalReview,
+        aiSimulated: inspection.isSimulated,
+      });
+      if (!created) {
+        setRepError('La foto se analizó, pero no se guardó el reporte. Revisa la conexión e inténtalo de nuevo.');
+        return;
+      }
+      saveVisionInspection({ ...inspection, reportId: created.id });
+      setSelectedInspectionId(inspection.id);
+      setRepCreatedCode(created.code);
+      setReportStep(3);
+      notify({ tone: 'success', title: `Reporte ${created.code} enviado para revisión` });
+    } catch {
+      setRepError('No se pudo guardar el reporte. Intenta de nuevo.');
+    } finally {
+      setRepAnalyzing(false);
+    }
+  };
+
   const activeInspection =
     inspections.find((i) => i.id === selectedInspectionId) ?? inspections[0] ?? null;
 
@@ -461,7 +589,7 @@ export function ReportsAndVisionPage() {
         title: 'Inspección de 3 etapas completada',
         description: res.isSimulated
           ? 'Resultado simulado (Modo Demostración).'
-          : 'Análisis ejecutado por Gemini API en servidor.',
+          : 'Consulta los hallazgos y revisa las sugerencias.',
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Fallo de análisis visual.';
@@ -488,7 +616,7 @@ export function ReportsAndVisionPage() {
       notify({
         tone: 'error',
         title:
-          'No se pudo guardar la revisión. Comprueba que la inspección esté registrada en el servidor.',
+          'No se pudo guardar la revisión. Vuelve a abrir la inspección e inténtalo de nuevo.',
       });
       return;
     }
@@ -506,14 +634,14 @@ export function ReportsAndVisionPage() {
       <PageHeader
         eyebrow="TRAZAPLAST Vision · Campo y Ciudadanía"
         title="Escáner Inteligente, Reportes y Laboratorio Visual"
-        description="Cámara asistida de 1 llamada para recuperación rápida, reporte ciudadano en 3 pasos y análisis profundo de 3 etapas con reglas deterministas de seguridad."
+        description="Identifica materiales en una foto, reporta un punto de acumulación o revisa una inspección."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <TruthBadge
               kind={aiProvider.modeName === 'live_backend' ? 'verified' : 'ai'}
               label={
                 aiProvider.modeName === 'live_backend'
-                  ? 'Gemini API servidor activa'
+                  ? 'Análisis visual disponible'
                   : 'Vision en Modo Demostración'
               }
             />
@@ -549,11 +677,9 @@ export function ReportsAndVisionPage() {
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: DURATION.base, ease: EASE_EDITORIAL }}
         >
-          {/* TAB 1: ESCÁNER Y CÁMARA ASISTIDA */}
           {tab === 'escaner' && (
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
               <div className="space-y-4">
-                {/* Visor inmersivo de cámara */}
                 <div className="relative overflow-hidden rounded-2xl border border-tp-line bg-[#0d2224] text-tp-bg">
                   <div className="relative aspect-[16/10] w-full overflow-hidden">
                     {cameraActive ? (
@@ -561,7 +687,9 @@ export function ReportsAndVisionPage() {
                         ref={videoRef}
                         playsInline
                         muted
-                        className="h-full w-full object-cover"
+                        onPlaying={() => setCameraReady(true)}
+                        aria-label="Vista previa de la cámara"
+                        className="h-full w-full object-contain"
                       />
                     ) : scanPhotoUrl ? (
                       <img
@@ -577,12 +705,11 @@ export function ReportsAndVisionPage() {
                         </p>
                         <p className="max-w-sm text-xs text-tp-ice/75">
                           Modo rápido (1 llamada) optimizado para exteriores. Siempre tienes
-                          fallback manual al 100 %.
+                          opción de clasificar manualmente.
                         </p>
                       </div>
                     )}
 
-                    {/* Marco de detección */}
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-6 rounded-xl border-2 border-dashed border-tp-sage/65"
@@ -601,6 +728,7 @@ export function ReportsAndVisionPage() {
                             size="sm"
                             variant="accent"
                             icon={<Camera className="h-4 w-4" />}
+                            disabled={!cameraReady || scanLoading || scanUploading}
                             onClick={captureFromCamera}
                           >
                             Capturar foto
@@ -614,9 +742,10 @@ export function ReportsAndVisionPage() {
                           size="sm"
                           variant="accent"
                           icon={<Camera className="h-4 w-4" />}
+                          disabled={cameraStarting || scanLoading || scanUploading}
                           onClick={startCamera}
                         >
-                          Abrir cámara
+                          {cameraStarting ? 'Abriendo cámara…' : 'Abrir cámara'}
                         </Button>
                       )}
 
@@ -626,6 +755,7 @@ export function ReportsAndVisionPage() {
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
+                          disabled={scanLoading || scanUploading}
                           className="hidden"
                           onChange={handleUploadScanPhoto}
                         />
@@ -633,12 +763,15 @@ export function ReportsAndVisionPage() {
 
                       <button
                         type="button"
+                        disabled={scanLoading || scanUploading}
                         onClick={() => {
                           stopCamera();
+                          resetPhotoLocation('scan');
                           setScanPhotoUrl(buildDemoSamplePhoto('PET Bocagrande', '#E58A56'));
                           setScanFileName('muestra-pet-bocagrande.jpg');
                           setScanResult(null);
                           setScanConfirmed(false);
+                          setScanConsent(false);
                         }}
                         className="min-h-11 cursor-pointer rounded-xl border border-white/15 px-3 text-xs font-medium text-tp-ice transition-all hover:bg-white/10 active:scale-[0.98]"
                       >
@@ -649,7 +782,7 @@ export function ReportsAndVisionPage() {
                     <Button
                       size="sm"
                       variant="primary"
-                      disabled={!scanPhotoUrl || !scanConsent || scanLoading}
+                      disabled={!scanPhotoUrl || !scanConsent || scanLoading || scanUploading || cameraActive || cameraStarting}
                       icon={<ScanLine className="h-4 w-4" />}
                       onClick={handleRunFastScan}
                     >
@@ -661,6 +794,13 @@ export function ReportsAndVisionPage() {
                 {cameraError && (
                   <p className="rounded-xl border border-tp-amber/40 bg-tp-sand/60 px-3 py-2 text-xs text-tp-ink">
                     {cameraError}
+                  </p>
+                )}
+                {scanPhotoUrl && (
+                  <p className="rounded-xl bg-tp-bg p-3 text-sm text-tp-muted">
+                    {scanLocating ? 'Buscando ubicación de la captura…' : scanCoords
+                      ? <a href={directionsTo(scanCoords)} target="_blank" rel="noreferrer" className="text-tp-ocean underline">Ver ubicación de la captura · {formatCoordsLabel(scanCoords)}</a>
+                      : 'La ubicación de la captura no está disponible.'}
                   </p>
                 )}
 
@@ -685,9 +825,9 @@ export function ReportsAndVisionPage() {
                   />
                 </div>
 
-                {/* Panel expandible post-captura */}
                 {scanResult && (
                   <Card tone="estimated" className="space-y-3">
+                    {scanPhotoUrl && <AnalysisPhoto url={scanPhotoUrl} inspection={scanResult} />}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Sparkles className="h-4 w-4 text-tp-ocean" />
@@ -759,7 +899,6 @@ export function ReportsAndVisionPage() {
                 )}
               </div>
 
-              {/* Formulario inteligente de recuperación (optimizado para exteriores + fallback manual) */}
               <Card className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-tp-ink">Formulario de recuperación</h2>
@@ -864,7 +1003,6 @@ export function ReportsAndVisionPage() {
             </div>
           )}
 
-          {/* TAB 2: REPORTE CIUDADANO (3 PASOS) */}
           {tab === 'reporte' && (
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
               <Card className="space-y-5">
@@ -884,39 +1022,112 @@ export function ReportsAndVisionPage() {
                     ))}
                   </div>
                   <span className="text-xs text-tp-muted">
-                    Paso {reportStep} de 3 · Jamás suma kg recuperados automáticamente
+                    Paso {reportStep} de 3
                   </span>
                 </div>
+                {repError && (
+                  <p role="alert" className="rounded-xl bg-tp-sand p-3 text-sm text-tp-ink">
+                    {repError}
+                  </p>
+                )}
 
                 {reportStep === 1 && (
                   <div className="space-y-4">
                     <h2 className="text-base font-bold text-tp-ink">
                       Paso 1 · Fotografía y descripción del punto
                     </h2>
+                    <p className="text-sm text-tp-muted">
+                      Toma una foto clara de los residuos. Al capturar se solicitará tu ubicación.
+                      Luego podrás ver el análisis y confirmar dónde está el material.
+                    </p>
+                    {cameraActive && (
+                      <div className="overflow-hidden rounded-xl border border-tp-line bg-tp-petrol">
+                        <video
+                          ref={videoRef}
+                          playsInline
+                          muted
+                          onPlaying={() => setCameraReady(true)}
+                          aria-label="Vista previa de la cámara"
+                          className="max-h-72 min-h-36 w-full object-contain"
+                        />
+                        <p className="px-3 py-2 text-xs text-tp-ice">
+                          Centra los residuos dentro de la imagen antes de tomar la foto.
+                        </p>
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center gap-3">
-                      <label className="inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-tp-line bg-tp-bg px-4 text-sm font-medium text-tp-ink hover:bg-tp-ice">
+                      {cameraActive ? (
+                        <Button
+                          variant="primary"
+                          disabled={!cameraReady}
+                          icon={<Camera className="h-4 w-4" />}
+                          onClick={captureFromCamera}
+                        >
+                          Tomar foto
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="primary"
+                          disabled={cameraStarting || repPhotoLoading || repAnalyzing}
+                          icon={<Camera className="h-4 w-4" />}
+                          onClick={() => void startCamera()}
+                        >
+                          {cameraStarting ? 'Abriendo cámara…' : repPhotoUrl ? 'Volver a abrir cámara' : 'Abrir cámara'}
+                        </Button>
+                      )}
+                      {(cameraActive || cameraStarting) && (
+                        <Button variant="secondary" onClick={stopCamera}>Cerrar cámara</Button>
+                      )}
+                      <label className="inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-tp-line bg-tp-bg px-4 text-sm font-medium text-tp-ink hover:bg-tp-ice focus-within:outline-2 focus-within:outline-tp-ocean">
                         <Upload className="h-4 w-4 text-tp-ocean" />
-                        Subir fotografía (JPG/PNG/WebP, máx. 8 MB)
+                        Subir foto
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
-                          className="hidden"
+                          disabled={repPhotoLoading || repAnalyzing}
+                          className="sr-only"
                           onChange={handleUploadReportPhoto}
                         />
                       </label>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          setRepPhotoUrl(buildDemoSamplePhoto('Reporte Playa', '#397D9B'));
-                          setRepPhotoMeta('muestra-ciudadana.jpg · 640×420 px · comprimida');
-                        }}
-                      >
-                        Usar foto de ejemplo
-                      </Button>
+                      {isDemo && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={repPhotoLoading || repAnalyzing}
+                          onClick={() => {
+                            stopCamera();
+                            setRepPhotoUrl(buildDemoSamplePhoto('Reporte Playa', '#397D9B'));
+                            setRepPhotoMeta('Foto de ejemplo');
+                            setRepInspection(null);
+                            setRepConsent(false);
+                            setRepError('');
+                          }}
+                        >
+                          Usar foto de ejemplo
+                        </Button>
+                      )}
                     </div>
+                    {cameraError && (
+                      <p role="alert" className="rounded-xl bg-tp-sand p-3 text-sm text-tp-ink">
+                        {cameraError}
+                      </p>
+                    )}
+                    {!cameraActive && !cameraStarting && (
+                      <label className="inline-flex cursor-pointer text-sm text-tp-ocean underline underline-offset-4 focus-within:outline-2 focus-within:outline-tp-ocean md:hidden">
+                        Usar la cámara del teléfono
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          capture="environment"
+                          disabled={repPhotoLoading || repAnalyzing}
+                          className="sr-only"
+                          onChange={handleUploadReportPhoto}
+                        />
+                      </label>
+                    )}
+                    {repPhotoLoading && <p role="status" className="text-sm text-tp-muted">Preparando foto…</p>}
 
-                    {repPhotoUrl && (
+                    {repPhotoUrl && !cameraActive && !repInspection && (
                       <div className="overflow-hidden rounded-xl border border-tp-line">
                         <img
                           src={repPhotoUrl}
@@ -927,6 +1138,18 @@ export function ReportsAndVisionPage() {
                           {repPhotoMeta}
                         </p>
                       </div>
+                    )}
+                    {repPhotoUrl && repInspection && !cameraActive && (
+                      <AnalysisPhoto url={repPhotoUrl} inspection={repInspection} />
+                    )}
+                    {(repCoords || repLocating) && (
+                      <p className="rounded-lg bg-tp-bg p-2 text-xs text-tp-petrol" aria-live="polite">
+                        {repLocating ? 'Buscando ubicación de la foto…' : repCoords && (
+                          <a href={directionsTo(repCoords)} target="_blank" rel="noreferrer" className="underline">
+                            {repCoords === draft?.coords ? 'Punto marcado' : 'Ubicación capturada'} · {repZone?.name ?? 'Cartagena'} · {formatCoordsLabel(repCoords)}
+                          </a>
+                        )}
+                      </p>
                     )}
 
                     <div className="grid gap-3 sm:grid-cols-2 text-xs">
@@ -949,6 +1172,9 @@ export function ReportsAndVisionPage() {
                           onChange={(e) => setRepMaterial(e.target.value)}
                           className="min-h-12 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
                         >
+                          {!MATERIAL_CATALOG.some((item) => item.label === repMaterial) && (
+                            <option value={repMaterial}>{repMaterial}</option>
+                          )}
                           {MATERIAL_CATALOG.map((m) => (
                             <option key={m.id} value={m.label}>
                               {m.label}
@@ -975,6 +1201,7 @@ export function ReportsAndVisionPage() {
                       <input
                         type="checkbox"
                         checked={repConsent}
+                        disabled={repAnalyzing}
                         onChange={(e) => setRepConsent(e.target.checked)}
                         className="h-4 w-4 accent-tp-ocean"
                       />
@@ -984,8 +1211,20 @@ export function ReportsAndVisionPage() {
                       </span>
                     </label>
 
-                    <div className="flex justify-end">
-                      <Button variant="primary" onClick={() => setReportStep(2)}>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button
+                        variant="secondary"
+                        icon={<ScanLine className="h-4 w-4" />}
+                        disabled={cameraActive || cameraStarting || repPhotoLoading || repAnalyzing || !repPhotoUrl || !repConsent}
+                        onClick={() => void analyzeReportPhoto()}
+                      >
+                        {repAnalyzing ? 'Analizando foto…' : 'Analizar foto'}
+                      </Button>
+                      <Button
+                        variant="primary"
+                        disabled={cameraActive || cameraStarting || repPhotoLoading || repAnalyzing || !repPhotoUrl || !repConsent || !isUsableReportPhoto(repInspection)}
+                        onClick={() => { setRepError(''); setReportStep(2); }}
+                      >
                         Continuar a ubicación
                       </Button>
                     </div>
@@ -997,34 +1236,46 @@ export function ReportsAndVisionPage() {
                     <h2 className="text-base font-bold text-tp-ink">
                       Paso 2 · Ubicación en Cartagena
                     </h2>
+                    <p className="text-sm text-tp-muted">
+                      Si estás junto a los residuos, usa tu ubicación. Si estás en otro lugar, indica dónde están.
+                    </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="secondary"
                         icon={<LocateFixed className="h-4 w-4 text-tp-ocean" />}
-                        disabled={repLocating}
-                        onClick={handleReportGeolocate}
+                        disabled={repLocating || repAnalyzing}
+                        onClick={() => locatePhoto('report', true)}
                       >
                         {repLocating ? 'Localizando GPS...' : 'Usar mi ubicación GPS'}
                       </Button>
-                      <span className="tp-num rounded-lg border border-tp-line bg-tp-bg px-3 py-2 text-xs text-tp-petrol">
-                        {formatCoordsLabel(repCoords)}
+                      {draft?.coords && isInCartagena(draft.coords) && (
+                        <Button variant="secondary" disabled={repLocating || repAnalyzing} onClick={() => setReportLocation(draft.coords!)}>
+                          Usar el punto marcado en el mapa
+                        </Button>
+                      )}
+                      <span aria-live="polite" className="rounded-lg bg-tp-bg px-3 py-2 text-xs text-tp-petrol">
+                        {repCoords
+                          ? `${repApproximate ? 'Ubicación aproximada' : 'Ubicación seleccionada'} · ${formatCoordsLabel(repCoords)}`
+                          : 'Todavía no has indicado una ubicación.'}
                       </span>
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2 text-xs">
                       <div>
-                        <label className="mb-1 block font-medium text-tp-muted">
-                          Sector (fallback manual)
+                        <label htmlFor="report-sector" className="mb-1 block font-medium text-tp-muted">
+                          Ubicación aproximada por sector
                         </label>
                         <select
-                          value={repSectorId}
+                          id="report-sector"
+                          disabled={repLocating || repAnalyzing}
+                          value={repZone?.id ?? ''}
                           onChange={(e) => {
-                            setRepSectorId(e.target.value);
                             const z = zones.find((x) => x.id === e.target.value);
-                            if (z) setRepCoords({ lon: z.center[0], lat: z.center[1] });
+                            if (z) setReportLocation({ lon: z.center[0], lat: z.center[1] }, true);
                           }}
                           className="min-h-12 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
                         >
+                          <option value="" disabled>Selecciona un sector</option>
                           {zones.map((z) => (
                             <option key={z.id} value={z.id}>
                               {z.name} ({z.categoryLabel})
@@ -1032,27 +1283,52 @@ export function ReportsAndVisionPage() {
                           ))}
                         </select>
                       </div>
-                      <div className="rounded-xl border border-tp-line bg-tp-bg/70 p-3">
-                        <p className="font-medium text-tp-ink">Mapa 3D sincronizado</p>
-                        <p className="mt-0.5 text-tp-muted">
-                          Al publicar, este punto aparece al instante en el mapa operativo de
-                          Cartagena.
-                        </p>
+                      <div>
+                        <label htmlFor="report-coordinates" className="mb-1 block font-medium text-tp-muted">
+                          Coordenadas del punto
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            id="report-coordinates"
+                            value={repManualCoords}
+                            onChange={(e) => setRepManualCoords(e.target.value)}
+                            disabled={repLocating || repAnalyzing}
+                            placeholder="10.406583, -75.553918"
+                            className="min-h-12 min-w-40 flex-1 rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
+                          />
+                          <Button
+                            variant="secondary"
+                            disabled={!repManualCoords.trim() || repLocating || repAnalyzing}
+                            onClick={() => {
+                              const coords = parseCoordinatesInput(repManualCoords);
+                              if (coords && isInCartagena(coords)) setReportLocation(coords);
+                              else setRepError('Escribe una latitud y longitud válidas dentro del área del mapa de Cartagena.');
+                            }}
+                          >
+                            Usar coordenadas
+                          </Button>
+                        </div>
                       </div>
                     </div>
 
+                    {repCoords && !repZone && (
+                      <p role="status" className="text-sm text-tp-muted">
+                        Esperando los sectores del mapa. Si no cargan, recarga la página.
+                      </p>
+                    )}
+
                     <div className="flex items-center justify-between pt-2">
-                      <Button variant="ghost" onClick={() => setReportStep(1)}>
+                      <Button variant="ghost" disabled={repAnalyzing || repLocating} onClick={() => setReportStep(1)}>
                         Volver
                       </Button>
                       <Button
                         variant="accent"
-                        disabled={repAnalyzing}
+                        disabled={repAnalyzing || repLocating || !repCoords || !repZone}
                         onClick={handleSubmitCitizenReport}
                       >
                         {repAnalyzing
-                          ? 'Analizando y publicando...'
-                          : 'Publicar reporte en el mapa'}
+                          ? 'Guardando reporte…'
+                          : 'Enviar reporte'}
                       </Button>
                     </div>
                   </div>
@@ -1064,13 +1340,13 @@ export function ReportsAndVisionPage() {
                       <CheckCircle2 className="h-7 w-7" />
                     </div>
                     <h2 className="text-xl font-bold text-tp-ink">
-                      Tu reporte ya forma parte del mapa de Cartagena
+                      Tu reporte está pendiente de revisión
                     </h2>
                     <p className="mx-auto max-w-md text-sm text-tp-muted">
                       Código asignado:{' '}
-                      <strong className="tp-num text-tp-petrol">{repCreatedCode}</strong>. El punto
-                      ya está visible para recuperadores y gestores. No suma kilogramos recuperados
-                      hasta que se verifique un lote real.
+                      <strong className="tp-num text-tp-petrol">{repCreatedCode}</strong>. La revisión
+                      de la foto ayuda a detectar reportes dudosos. Los kilos se registran cuando
+                      se verifica un lote real.
                     </p>
 
                     {repInspection && (
@@ -1088,9 +1364,9 @@ export function ReportsAndVisionPage() {
                         to="/mapa"
                         variant="primary"
                         icon={<MapPin className="h-4 w-4" />}
-                        onClick={() => flyToCoords(repCoords, 16.8)}
+                        onClick={() => { if (repCoords) flyToCoords(repCoords, 16.8); }}
                       >
-                        Ver punto en el Mapa 3D
+                        Ver ubicación en el mapa
                       </ButtonLink>
                       <Button
                         variant="secondary"
@@ -1100,6 +1376,10 @@ export function ReportsAndVisionPage() {
                           setRepDesc('');
                           setRepPhotoUrl(null);
                           setRepInspection(null);
+                          setRepConsent(false);
+                          setRepCoords(null);
+                          setRepManualCoords('');
+                          setRepApproximate(false);
                         }}
                       >
                         Crear otro reporte
@@ -1109,7 +1389,6 @@ export function ReportsAndVisionPage() {
                 )}
               </Card>
 
-              {/* Lista en vivo de reportes ciudadanos */}
               <Card className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-tp-ink">
@@ -1179,7 +1458,6 @@ export function ReportsAndVisionPage() {
             </div>
           )}
 
-          {/* TAB 3: LABORATORIO VISUAL DE INSPECCIÓN (3 ETAPAS) */}
           {tab === 'laboratorio' && (
             <div className="space-y-5">
               <Card className="flex flex-wrap items-end justify-between gap-3">
@@ -1198,6 +1476,7 @@ export function ReportsAndVisionPage() {
                         try {
                           const c = await validateAndCompressImage(f);
                           setLabPhotoUrl(c.dataUrl);
+                          setLabConsent(false);
                           setLabError(null);
                         } catch (err) {
                           notify({
@@ -1263,7 +1542,6 @@ export function ReportsAndVisionPage() {
                 />
               ) : (
                 <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
-                  {/* Visor interactivo con zoom y recuadros aproximados */}
                   <div className="space-y-4">
                     <Card padded={false} className="overflow-hidden">
                       <div className="flex items-center justify-between border-b border-tp-line bg-tp-bg/70 px-4 py-2.5 text-xs">
@@ -1353,7 +1631,6 @@ export function ReportsAndVisionPage() {
                       </div>
                     </Card>
 
-                    {/* Las 3 etapas */}
                     <Card className="space-y-3 text-xs">
                       <h3 className="text-sm font-bold text-tp-ink">Bitácora de 3 etapas</h3>
                       <div className="space-y-2">
@@ -1383,7 +1660,6 @@ export function ReportsAndVisionPage() {
                     </Card>
                   </div>
 
-                  {/* Hallazgos, riesgos, limitaciones e historial + revisión humana ADMIN */}
                   <div className="space-y-4">
                     <Card tone="estimated" className="space-y-3 text-xs">
                       <div className="flex items-center justify-between">
@@ -1440,7 +1716,6 @@ export function ReportsAndVisionPage() {
                       </div>
                     </Card>
 
-                    {/* Revisión humana por ADMINISTRADOR preservando salida original */}
                     <Card className="space-y-3 text-xs">
                       <div className="flex items-center justify-between">
                         <h3 className="flex items-center gap-1.5 text-sm font-bold text-tp-ink">
@@ -1522,7 +1797,6 @@ export function ReportsAndVisionPage() {
                       )}
                     </Card>
 
-                    {/* Historial de inspecciones */}
                     {inspections.length > 1 && (
                       <Card className="space-y-2 text-xs">
                         <p className="font-bold text-tp-ink">Historial ({inspections.length})</p>

@@ -62,6 +62,7 @@ export function markerSymbol(
   item: Pick<MapMarkerItem, 'entityKind' | 'status'> &
     Partial<Pick<MapMarkerItem, 'sectorId' | 'subtitle'>>,
 ): string {
+  if (item.entityKind === 'collection') return '⌂';
   if (item.sectorId === 'chain') return '•';
   if (item.entityKind === 'buyer') return '◆';
   if (
@@ -78,6 +79,7 @@ export function markerShortStatus(
   item: Pick<MapMarkerItem, 'entityKind' | 'status'> &
     Partial<Pick<MapMarkerItem, 'sectorId' | 'subtitle'>>,
 ): string {
+  if (item.entityKind === 'collection') return item.subtitle ?? 'Acopio';
   if (item.sectorId === 'chain') return item.subtitle?.split(' · ').at(-1) || 'Registrado';
   if (item.entityKind === 'buyer') return 'Comprador';
   switch (item.status) {
@@ -105,6 +107,9 @@ export interface MarkerVisual {
 
 /** Aspecto de un marcador según su tipo y estado (color + texto, nunca solo color). */
 export function markerVisual(item: Pick<MapMarkerItem, 'entityKind' | 'status'>): MarkerVisual {
+  if (item.entityKind === 'collection') {
+    return { fill: '#90e2b3', stroke: '#14322f', dashed: item.status === 'pendiente_validacion' };
+  }
   if (item.entityKind === 'buyer') {
     return { fill: MARKER_COLORS.buyer, stroke: '#FFFFFF', dashed: false };
   }
@@ -164,6 +169,7 @@ export const ENTITY_KIND_LABEL: Record<MapEntityKind, string> = {
   report: 'Reporte',
   opportunity: 'Oportunidad',
   buyer: 'Comprador',
+  collection: 'Centro de acopio',
 };
 
 export const LEGEND_ITEMS: Array<{
@@ -174,6 +180,7 @@ export const LEGEND_ITEMS: Array<{
   kind: 'dot' | 'pulse' | 'route-dashed' | 'route-solid';
 }> = [
   { key: 'report', label: 'Reportes', color: MARKER_COLORS.report, kind: 'dot' },
+  { key: 'collection', label: 'Centros de acopio', color: '#90e2b3', kind: 'dot' },
   { key: 'recovery', label: 'Recuperaciones', color: MARKER_COLORS.recovery, kind: 'dot' },
   { key: 'delivery', label: 'Gestores y entrega', color: MARKER_COLORS.delivery, kind: 'dot' },
   { key: 'buyer', label: 'Compradores', color: MARKER_COLORS.buyer, kind: 'dot' },
