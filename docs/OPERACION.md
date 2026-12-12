@@ -70,6 +70,8 @@ npx firebase-tools deploy --project trazaplast --only "firestore:rules,firestore
 npx firebase-tools deploy --project trazaplast --only storage
 ```
 
+Las reglas de Storage consultan el perfil de Firestore antes de aceptar una foto. En el primer despliegue interactivo, permite a Firebase configurar las reglas entre servicios. Si la publicación se hizo con `--non-interactive`, comprueba en IAM que el agente de Storage `service-<NÚMERO_DEL_PROYECTO>@gcp-sa-firebasestorage.iam.gserviceaccount.com` tenga `roles/firebaserules.firestoreServiceAgent`. Ese rol incluye únicamente `datastore.entities.get`. Un permiso ausente puede causar un 403 al cargar fotos incluso con el correo verificado. Prueba la carga como propietario y confirma que la lectura sin sesión se deniegue.
+
 ### 2. Publicar la API y Vision
 
 En IAM, prepara una cuenta de servicio de ejecución para la API y Vision con acceso de lectura a Firebase Authentication (`roles/firebaseauth.viewer`) y lectura y escritura en Firestore (`roles/datastore.user`). Usa una cuenta de compilación separada con `roles/run.builder`. La cuenta que despliega debe poder usar ambas identidades. La variable `TRAZAPLAST_VISION_SERVICE_ACCOUNT` en `functions/.env.trazaplast` identifica la cuenta de ejecución de Vision. El secreto `GEMINI_API_KEY` se introduce en la terminal cuando lo pida la CLI.
