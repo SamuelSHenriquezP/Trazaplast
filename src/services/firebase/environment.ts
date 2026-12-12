@@ -1,3 +1,5 @@
+import { isPresentation } from '@/presentation';
+
 export const firebaseConfig = {
   apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim(),
   authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim(),
@@ -19,7 +21,7 @@ if (import.meta.env.MODE === 'demo')
   });
 export function isFirebaseConfigured(): boolean {
   return (
-    import.meta.env.MODE !== 'test' &&
+    !isPresentation && import.meta.env.MODE !== 'test' &&
     Boolean(
       firebaseConfig.apiKey &&
       firebaseConfig.authDomain &&

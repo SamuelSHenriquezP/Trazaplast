@@ -6,6 +6,8 @@ import { ArrowRight, Plus, RefreshCw, FileDown, WifiOff } from 'lucide-react';
 import { generateQrDataUrl } from '@/lib/qrCode';
 import { validateAndCompressImage } from '@/services/ai/aiProvider';
 import { useChain, api } from './context';
+import { isPresentation } from '@/presentation';
+import { presentationActor } from './presentation';
 import {
   classification,
   allowed,
@@ -227,6 +229,13 @@ function Membership({ root }: { root: Entry }) {
   const [orgId, assign] = useState(root.id);
   const { rows } = useChain();
   async function activate() {
+    if (isPresentation) {
+      const organization = rows.find((e) => e.id === orgId)?.data.name;
+      set(uid.startsWith('demo-') && organization
+        ? `Asignación simulada · ${uid} · ${root.data.role} · ${organization}`
+        : 'Selecciona una organización y usa el identificador de un perfil de demostración.');
+      return;
+    }
     try {
       await updateDoc(doc(getFirebaseServices()!.db, 'users', uid), {
         orgId,
@@ -387,6 +396,8 @@ function localDate(r: Entry) {
 }
 export default function Page() {
   const { rows, p, demo, error, loading, reload } = useChain();
+  const canAct = (root: Entry, action: string) =>
+    authorize(rows, isPresentation ? presentationActor(rows, p, root, action) : p, root, action);
   const { pathname, search, state } = useLocation();
   const page = pathname.split('/')[1]!.toLowerCase(),
     kind = sections[page],
@@ -416,7 +427,7 @@ export default function Page() {
   const options = rows.filter(
     (e) =>
       ['fuente', 'jornada'].includes(e.kind) &&
-      authorize(rows, p, e, 'lote') &&
+      canAct(e, 'lote') &&
       (e.kind !== 'fuente' || last(rows, e.id, 'verificar')?.data.available === 'Disponible'),
   );
   function open(kind: string, parent?: Entry, draft?: Data) {
@@ -430,7 +441,7 @@ export default function Page() {
           {demo ? 'DEMOSTRACIÓN · DATOS SIMULADOS' : 'CARTAGENA'} / {p.role}
         </small>
         <h1 className="text-2xl font-bold">{modules[page]?.[0]}</h1>
-        <small>Mi UID · {p.uid}</small>
+        {(!isPresentation || page === 'organizaciones') && <small>Mi UID · {p.uid}</small>}
       </div>
       <div className="flex gap-2">
         <button aria-label="Actualizar" onClick={() => void reload()}>
@@ -484,14 +495,25 @@ export default function Page() {
   return (
     <div className="chain mx-auto max-w-6xl space-y-5 p-4 md:p-7">
       {header}
+      {isPresentation && page === 'dashboard' && (
+        <section className="record space-y-3">
+          <h2>Recorre Trazaplastic</h2>
+          <p>Prueba un pedido, responde desde el centro y ubica el acopio. Los datos son ficticios y se reinician al recargar la página.</p>
+          <div className="flex flex-wrap gap-x-6 gap-y-3">
+            <Link to="/mercado">Mercado y pedidos <ArrowRight size={16} /></Link>
+            <Link to="/mapa">Mapa de Chambacú <ArrowRight size={16} /></Link>
+            <Link to="/reportes">Cámara y reportes <ArrowRight size={16} /></Link>
+          </div>
+        </section>
+      )}
       {message && <p role="alert">{message}</p>}
       {form && <Edit key={form.kind + form.parent?.id} {...form} done={() => select(undefined)} />}
       {page === 'lotes' && !form && allowed(permissions.lote, p.role) && (
         <section className="record">
           <h2>{state?.draft ? 'Continuar clasificación' : 'Crear lote'}</h2>
           <p>
-            Elige una fuente verificada o una jornada con balance. El QR requiere una sesión
-            autorizada.
+            Elige una fuente verificada o una jornada con balance.{' '}
+            {isPresentation ? 'El QR abre el lote de ejemplo.' : 'El QR requiere una sesión autorizada.'}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {options.map((o) => (
@@ -648,7 +670,7 @@ export default function Page() {
                         {m.reasons.join(' · ') ||
                           'Coinciden material, calidad, peso, vigencia, zona y logística.'}
                       </p>
-                      {m.ok && authorize(rows, p, r, 'oferta') && (
+                      {m.ok && canAct(r, 'oferta') && (
                         <button onClick={() => open('oferta', r, { request: b.id })}>
                           Preparar oferta <ArrowRight size={16} />
                         </button>
@@ -664,7 +686,7 @@ export default function Page() {
             )}
             <div className="flex flex-wrap gap-2">
               {[...actions(rows, r), ...(page === 'finanzas' ? ['costo', 'factura', 'pago'] : [])]
-                .filter((k) => authorize(rows, p, r, k))
+                .filter((k) => canAct(r, k))
                 .map((k) => (
                   <button key={k} className="primary" onClick={() => open(k, r)}>
                     {titles[k]}

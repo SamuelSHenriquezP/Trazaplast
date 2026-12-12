@@ -20,6 +20,7 @@ import {
   type Entry,
 } from '@/chain/model';
 import { formatCop, formatKg } from '@/lib/formatters';
+import { isPresentation } from '@/presentation';
 
 type View = 'all' | 'buyer' | 'center' | 'collector';
 const EXAMPLE_CATALOG = [
@@ -51,7 +52,7 @@ export default function CollectionMarketPage() {
   }, [hash, alerts.length]);
 
   useEffect(() => {
-    if (busy || loading || error || (!mayOrder && !manageCenter)) return;
+    if (isPresentation || busy || loading || error || (!mayOrder && !manageCenter)) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void reload();
     }, 30000);
@@ -136,8 +137,16 @@ export default function CollectionMarketPage() {
           <div>
             <h2 className="text-2xl font-bold">{center?.data.name ?? 'Chambacú'}</h2>
             <p className="mt-1 text-sm text-tp-muted">
-              {demo || !center ? 'Ubicación de referencia en Chambacú, Cartagena' : center.data.zone}
+              {!center || (demo && center.data.zone === 'Chambacú') ? 'Ubicación de referencia en Chambacú, Cartagena' : center.data.zone}
             </p>
+            {isPresentation && center?.data.name === 'Cartagena Amigable · Chambacú' && (
+              <p className="mt-2 text-sm text-tp-muted">
+                El mapa muestra el punto de la demostración. La{' '}
+                <a className="underline" href="https://centrodeacopiocartagena.co/" target="_blank" rel="noreferrer">sede publicada por el centro</a>
+                {' '}está en el Parque Industrial El Rodeo, calle 31 #103-47, bodega 4A, Turbaco.{' '}
+                <a className="font-semibold text-tp-ocean underline" href="https://www.google.com/maps/dir/?api=1&destination=Parque+Industrial+El+Rodeo+Calle+31+%23103-47+Bodega+4A+Turbaco+Bolivar+Colombia" target="_blank" rel="noreferrer">Ruta a la sede</a>
+              </p>
+            )}
             {!center && !loading && (
               <p className="mt-2 text-sm">Todavía no hay un centro registrado con inventario para hacer pedidos.</p>
             )}

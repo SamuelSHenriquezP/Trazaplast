@@ -212,7 +212,7 @@ export function createAIProvider(): AIProvider {
   const apiUrl =
     (import.meta.env.VITE_VISION_API_URL as string | undefined)?.trim() || '/api/vision';
 
-  if (apiUrl && !['demo', 'test'].includes(import.meta.env.MODE)) {
+  if (apiUrl && !['demo', 'test', 'jurado'].includes(import.meta.env.MODE)) {
     return {
       modeName: 'live_backend',
       async analyzeImage(req: VisionAnalyzeRequest): Promise<VisionInspection> {

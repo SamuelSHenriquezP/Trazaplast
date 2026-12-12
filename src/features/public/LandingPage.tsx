@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { isPresentation } from '@/presentation';
 import {
   AnimatePresence,
   motion,
@@ -190,7 +191,7 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
 export function LandingPage() {
   const navigate = useNavigate();
   const { authProfile } = useDemoRepository();
-  const isDemo = import.meta.env.MODE === 'demo';
+  const isDemo = isPresentation || import.meta.env.MODE === 'demo';
   const { applyStage, attribution, zones, selectZone, flyToPose, ready } = useMapCamera();
   const isMobile = useIsMobile();
   const reduced = useReducedMotion();
@@ -399,6 +400,11 @@ export function LandingPage() {
               className={`hidden h-4 w-px md:block ${onLightSheet ? 'bg-tp-line' : 'bg-white/15'}`}
             />
 
+            {isPresentation ? (
+              <Link to="/dashboard" className="inline-flex min-h-10 items-center rounded-full bg-tp-ocean px-4 text-sm font-bold text-white">
+                Entrar a la demo
+              </Link>
+            ) : <>
             <button
               type="button"
               onClick={() => setAuthModalMode('login')}
@@ -415,6 +421,7 @@ export function LandingPage() {
             >
               Regístrate
             </button>
+            </>}
           </div>
         </div>
       </header>
@@ -531,9 +538,9 @@ export function LandingPage() {
                   className="mt-8 flex flex-wrap items-center gap-3"
                 >
                   <ButtonLink
-                    to={authProfile ? '/mapa' : '#recorrido'}
+                    to={isPresentation ? '/dashboard' : authProfile ? '/mapa' : '#recorrido'}
                     onClick={
-                      authProfile
+                      isPresentation || authProfile
                         ? undefined
                         : (event) => {
                             event.preventDefault();
@@ -549,10 +556,10 @@ export function LandingPage() {
                     <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
                   </ButtonLink>
                   <Link
-                    to="/organizaciones"
+                    to={isPresentation ? '/mercado' : '/organizaciones'}
                     className="tp-glass-dark inline-flex min-h-14 items-center gap-2 rounded-full px-6 text-sm font-medium text-tp-bg transition-colors hover:bg-[#143847]/85 hover:text-white"
                   >
-                    Vincular una organización
+                    {isPresentation ? 'Ver mercado y acopio' : 'Vincular una organización'}
                   </Link>
                 </motion.div>
               </motion.div>

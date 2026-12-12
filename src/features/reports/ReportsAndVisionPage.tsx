@@ -30,6 +30,7 @@ import { useToast } from '@/components/ToastProvider';
 import { TruthBadge } from '@/components/TruthBadge';
 import { useMapCamera } from '@/features/map/MapCameraContext';
 import { ZERO_PADDING, formatCoordsLabel, parseCoordinatesInput } from '@/features/map/mapConstants';
+import { isPresentation } from '@/presentation';
 import { findNearestZone } from '@/lib/geoProjection';
 import { DURATION, EASE_EDITORIAL, LAYOUT_IDS, pageTransition } from '@/lib/motion';
 import { createAIProvider, validateAndCompressImage } from '@/services/ai/aiProvider';
@@ -130,7 +131,7 @@ export function ReportsAndVisionPage() {
   const draft = state?.reportDraft as
     | { coords: Coordinates; title: string; material: string; description: string }
     | undefined;
-  const isDemo = import.meta.env.MODE === 'demo';
+  const isDemo = isPresentation || import.meta.env.MODE === 'demo';
   const {
     currentRole,
     currentUser,

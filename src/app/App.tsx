@@ -1,4 +1,5 @@
 import { modules, allowed } from '@/chain/model';
+import { isPresentation } from '@/presentation';
 import { ChainProvider } from '@/chain/context';
 import { lazy, Suspense, useState, useEffect } from 'react';
 import { Link, BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
@@ -76,23 +77,24 @@ function SignInGate() {
 function AppRoutes() {
   const location = useLocation();
   const isPublic = location.pathname === '/';
-  const { authProfile, authLoading } = useDemoRepository();
+  const { authProfile, authLoading, currentRole } = useDemoRepository();
+  const role = isPresentation ? currentRole : authProfile?.role;
   const publicToken = /^\/pasaporte\/trzp-pub-[a-f0-9]{32}\/?$/.test(location.pathname);
   const restricted = !isPublic && !publicToken;
-  const needsMap = isPublic || (!!authProfile && location.pathname === '/mapa');
+  const needsMap = isPublic || (!!role && location.pathname === '/mapa');
   const [mapMounted, setMapMounted] = useState(needsMap);
   useEffect(() => {
     if (needsMap) setMapMounted(true);
   }, [needsMap]);
 
   if (restricted && authLoading) return <RouteLoadingFallback />;
-  if (restricted && !authProfile) return <SignInGate />;
+  if (restricted && !role) return <SignInGate />;
   const section = location.pathname.split('/')[1]?.toLowerCase() || '';
   if (
     restricted &&
-    authProfile &&
+    role &&
     modules[section] &&
-    !allowed(modules[section][1], authProfile.role)
+    !allowed(modules[section][1], role)
   )
     return <Navigate to="/dashboard" replace />;
   const routes = (
@@ -120,12 +122,12 @@ function AppRoutes() {
   return (
     <>
       {(mapMounted || needsMap) && (
-        <SpatialMapStage allowOperations={Boolean(authProfile) && location.pathname === '/mapa'} />
+        <SpatialMapStage allowOperations={Boolean(role) && location.pathname === '/mapa'} />
       )}
       {isPublic || publicToken ? (
         routes
       ) : (
-        <AppShell key={authProfile?.uid + ':' + authProfile?.role}>{routes}</AppShell>
+        <AppShell key={authProfile?.uid + ':' + role}>{routes}</AppShell>
       )}
     </>
   );

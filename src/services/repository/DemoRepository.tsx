@@ -1,4 +1,5 @@
 import { allocateShares } from '@/domain/economics/allocation';
+import { isPresentation } from '@/presentation';
 import {
   createContext,
   useCallback,
@@ -297,7 +298,13 @@ function createFreshDemoState(role: UserRole = 'RECUPERADOR'): DemoRepositorySta
       presentation: 'Compactado o en sacos',
       cleanlinessRequired: 'limpio',
     })),
-    reports: INITIAL_REPORTS,
+    reports: isPresentation ? [{
+      id: 'chambacu-pet', code: 'REP-101', title: 'Botellas PET en Chambacú',
+      sectorId: 'chambacu', zoneCategory: 'zona_turistica', coords: { lat: 10.429, lon: -75.541 },
+      declaredMaterial: 'Botellas PET', description: 'Botellas junto al sendero. Punto de demostración.',
+      mapStatus: 'pendiente', reportStatus: 'pendiente_revision', reportedAt: new Date().toISOString(),
+      isDemo: true,
+    }] : INITIAL_REPORTS,
     opportunities: RELOOP_DEMO_OPPORTUNITIES,
     lots: [...INITIAL_DEMO_LOTS, ...INITIAL_LOTS],
     consolidations: [],
@@ -309,6 +316,7 @@ function createFreshDemoState(role: UserRole = 'RECUPERADOR'): DemoRepositorySta
 }
 
 function loadInitialState(): DemoRepositoryState {
+  if (isPresentation) return createFreshDemoState('ADMINISTRADOR');
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -337,6 +345,7 @@ function loadInitialState(): DemoRepositoryState {
 }
 
 function persistState(state: DemoRepositoryState): void {
+  if (isPresentation) return;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
@@ -453,7 +462,7 @@ function nextLotCode(lots: MaterialLot[]): string {
 }
 
 export function DemoRepositoryProvider({ children }: { children: ReactNode }) {
-  const firebaseLive = import.meta.env.MODE !== 'test';
+  const firebaseLive = !isPresentation && import.meta.env.MODE !== 'test';
   const [authProfile, setAuthProfile] = useState<AuthUserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(firebaseLive);
   const [state, setState] = useState<DemoRepositoryState>(() =>
@@ -1827,6 +1836,10 @@ export function DemoRepositoryProvider({ children }: { children: ReactNode }) {
 
   const resetDemoData = useCallback(() => {
     if (firebaseLive) return;
+    if (isPresentation) {
+      window.location.reload();
+      return;
+    }
     const fresh = createFreshDemoState(stateRef.current.currentRole);
     stateRef.current = fresh;
     persistState(fresh);

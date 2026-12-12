@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-jurado/
 .env
 .env.local
 .env.*.local

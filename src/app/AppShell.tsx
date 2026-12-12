@@ -1,4 +1,5 @@
 import { modules, allowed } from '@/chain/model';
+import { isPresentation } from '@/presentation';
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
@@ -162,7 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="border-t border-white/10 p-4">
           <div className="rounded-xl border border-white/10 bg-white/5 p-3">
             <p className="text-[11px] font-medium tracking-[0.06em] text-tp-sage uppercase">
-              Sesión activa
+              {isPresentation ? 'Perfil de demostración' : 'Sesión activa'}
             </p>
             <p className="mt-1 truncate text-sm font-medium text-tp-bg">
               {currentUser.displayName}
@@ -200,18 +201,19 @@ export function AppShell({ children }: { children: ReactNode }) {
           {!isFirebaseLive && <JuryDemoGuide />}
           <button
             type="button"
-            onClick={() => setAuthModalOpen(true)}
+            onClick={() => isPresentation ? setProfileOpen(true) : setAuthModalOpen(true)}
+            aria-label={isPresentation ? 'Ver perfil de demostración' : 'Mi cuenta'}
             className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-tp-line bg-tp-white px-2.5 text-xs font-medium text-tp-petrol hover:bg-tp-ice"
           >
             <User className="h-3.5 w-3.5 text-tp-ocean" />
             <span className="hidden sm:inline">
-              {authProfile ? authProfile.displayName : 'Mi cuenta'}
+              {isPresentation ? 'Perfil' : authProfile ? authProfile.displayName : 'Mi cuenta'}
             </span>
           </button>
           <TruthBadge
             kind={authProfile ? 'verified' : 'declared'}
             label={
-              import.meta.env.MODE === 'demo'
+              isPresentation || import.meta.env.MODE === 'demo'
                 ? 'Demo · Datos simulados'
                 : authProfile
                   ? 'Sesión verificada'
@@ -219,7 +221,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             }
             className="hidden sm:inline-flex"
           />
-          {!isFirebaseLive && <RoleSwitcher />}
+          {!isFirebaseLive && <div className="hidden lg:block"><RoleSwitcher /></div>}
         </div>
       </header>
 
@@ -277,7 +279,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           <button
             type="button"
-            onClick={() => (authProfile ? setProfileOpen(true) : setAuthModalOpen(true))}
+            onClick={() => (isPresentation || authProfile ? setProfileOpen(true) : setAuthModalOpen(true))}
             aria-label="Perfil y rol activo"
             className="flex min-h-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl text-tp-muted transition-colors hover:text-tp-petrol"
           >

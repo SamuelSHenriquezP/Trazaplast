@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -24,52 +25,52 @@ interface DemoStep {
 const JURY_GOLDEN_PATH: DemoStep[] = [
   {
     step: 1,
-    title: 'Dashboard operativo y actividad territorial',
+    title: 'Resumen de la operación',
     route: '/dashboard',
-    nature: 'Real',
-    description: 'Consulta indicadores por fecha y explora los sectores de Cartagena.',
+    nature: 'Simulado',
+    description: 'Empiezas como administrador. Puedes cambiar de perfil y regresar a esta vista desde Perfil. Recarga la página para reiniciar la demo.',
   },
   {
     step: 2,
-    title: 'Mapa de operaciones',
+    title: 'Ubica el acopio de Chambacú',
     route: '/mapa',
-    nature: 'Real',
-    description: 'Consulta reportes y marca su ubicación en el mapa.',
+    nature: 'Simulado',
+    description: 'Pulsa Acopio Chambacú y abre el catálogo de materiales. También puedes consultar las alertas de plástico.',
   },
   {
     step: 3,
-    title: 'Reporte ciudadano 3 pasos y Escáner Vision',
-    route: '/reportes',
+    title: 'Del comprador al centro',
+    route: '/mercado',
     nature: 'Simulado',
-    description: 'Carga foto o abre cámara, ejecuta TRAZAPLAST Vision (1 llamada o 3 etapas con Zod) y publica en el mapa.',
+    description: 'En Vista completa, pide 2 kg de PET. Baja a Pedidos recibidos para aceptar o rechazar la solicitud y revisa las existencias.',
   },
   {
     step: 4,
-    title: 'Demanda industrial y calculadora de ingresos',
-    route: '/oportunidades',
+    title: 'Prueba la cámara y el análisis',
+    route: '/reportes',
     nature: 'Simulado',
-    description: 'Calcula ingreso bruto estimado (Peso × $/kg), participa en una solicitud y registra costos operativos.',
+    description: 'Usa una muestra o toma una foto. Autoriza el análisis simulado para ver las zonas señaladas. La imagen permanece en tu dispositivo.',
   },
   {
     step: 5,
     title: 'Lotes y requisitos de compra',
     route: '/lotes',
-    nature: 'Real',
-    description: 'Evalúa criterios (cumple / no_cumple / pendiente), reserva atómicamente y descarga constancia PDF + QR.',
+    nature: 'Simulado',
+    description: 'Consulta el peso aceptado del lote y descarga el informe con las evidencias de entrega.',
   },
   {
     step: 6,
-    title: 'Pasaporte Digital QR público',
+    title: 'Pasaporte del material',
     route: '/pasaporte',
-    nature: 'Real',
-    description: 'Escanea el QR del lote con 6 hitos y privacidad estricta sin exponer datos personales.',
+    nature: 'Simulado',
+    description: 'Abre el pasaporte de ejemplo y sigue el recorrido del material con su código QR.',
   },
   {
     step: 7,
-    title: 'Dashboard de Impacto y contratos del Asistente',
+    title: 'Resultados de la recuperación',
     route: '/impacto',
-    nature: 'Visión futura',
-    description: 'Gráficas Recharts sin doble conteo, simulación económica honesta y 9 herramientas de Function Calling.',
+    nature: 'Simulado',
+    description: 'Compara los kilos recuperados durante la jornada con los kilos aceptados por la empresa compradora.',
   },
 ];
 
@@ -114,10 +115,10 @@ export function JuryDemoGuide() {
         title="Abrir Modo Demo Guiada para el Jurado"
       >
         <PlayCircle className="h-3.5 w-3.5 text-tp-coral" />
-        <span className="hidden lg:inline">Demo Jurado</span>
+        <span>Guía</span>
       </button>
 
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {open && (
           <motion.div
             key="jury-demo-dialog"
@@ -127,7 +128,7 @@ export function JuryDemoGuide() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96 }}
             transition={{ duration: DURATION.base, ease: EASE_EDITORIAL }}
-            className="fixed right-4 bottom-20 z-50 w-[348px] max-w-[calc(100vw-2rem)] rounded-2xl border border-tp-line bg-tp-white/96 p-4 shadow-hud backdrop-blur-md md:bottom-5"
+            className="fixed right-4 bottom-20 z-50 max-h-[calc(100dvh-10rem)] w-[348px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-tp-line bg-tp-white/96 p-4 shadow-hud backdrop-blur-md md:bottom-5"
           >
             <div className="flex items-center justify-between gap-2 border-b border-tp-line pb-2.5">
               <div className="flex items-center gap-1.5">
@@ -247,7 +248,7 @@ export function JuryDemoGuide() {
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </>
   );
 }

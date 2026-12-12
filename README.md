@@ -4,7 +4,17 @@
 
 Trazaplastic conecta a quienes encuentran, recuperan y compran plástico en Cartagena de Indias. Un ciudadano puede reportar una acumulación con foto y ubicación. Un recolector puede consultar alertas y encontrar el centro de acopio. El centro publica materiales por kilogramo y las empresas envían pedidos. La plataforma también registra el recorrido de los lotes, las evidencias de entrega, los costos y las jornadas ambientales.
 
-## Primeros pasos
+## Presentación para jurados
+
+**[Entrar directamente a la demo sin cuenta](https://trazaplast-demo.web.app/dashboard)** · [Portada de la presentación](https://trazaplast-demo.web.app/) · [Probar un pedido](https://trazaplast-demo.web.app/mercado)
+
+El jurado comienza como administrador de una demostración con datos ficticios. En **Guía** hay un recorrido de siete pasos. Desde **Perfil** se puede cambiar entre los siete roles. En **Mercado y acopio** se pueden pedir 2 kg de PET y aceptar o rechazar la solicitud en la misma vista. La cámara y el GPS requieren los permisos del dispositivo. El análisis de imágenes es simulado y las fotos permanecen en el navegador. Recargar la página restablece los ejemplos y el perfil de administrador.
+
+La presentación identifica el [punto histórico de Chambacú](https://www.esenttia.co/noticias/contaminar-o-reciclar/) como referencia. La [dirección publicada por Cartagena Amigable](https://centrodeacopiocartagena.co/) se muestra aparte para distinguirla del marcador de ejemplo.
+
+Para reproducirla, instala las dependencias de la raíz con Node.js 24 y ejecuta `npm run build:jurado` y `npm run preview:jurado`. Abre [localhost:4181/dashboard](http://localhost:4181/dashboard). Esta variante no necesita emuladores ni credenciales. Para actualizar exclusivamente el sitio de presentación, usa `npm run deploy:jurado`. La compilación se guarda en `dist-jurado/` y [su configuración de Hosting](firebase.jurado.json) solo publica archivos estáticos. El sitio operativo mantiene su propia compilación y la autenticación de Firebase.
+
+## Primeros pasos en la aplicación operativa
 
 1. Abre [Trazaplastic](https://trazaplast.web.app/), pulsa **Regístrate**, crea una contraseña de al menos ocho caracteres y verifica tu correo.
 2. Inicia sesión. La cuenta comienza como ciudadano. En **Organizaciones** puedes solicitar una vinculación operativa y presentar los soportes.

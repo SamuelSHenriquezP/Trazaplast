@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { getFirebaseServices } from '@/services/firebase/firebaseConfig';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
-import type { Entry, Person, Data, CollectionAlert } from './model';
+import { ALERT_ROLES, type Entry, type Person, type Data, type CollectionAlert } from './model';
+import { isPresentation } from '@/presentation';
+import { appendPresentationEvent, initialPresentationRows, presentationEvidence, presentationRows } from './presentation';
 type Snapshot = { rows: Entry[]; p: Person; demo: boolean; alerts?: CollectionAlert[] };
 type Store = Snapshot & {
   error: string;
@@ -12,6 +14,7 @@ type Store = Snapshot & {
 const Context = createContext<Store | null>(null);
 export const useChain = () => useContext(Context)!;
 export async function api(file = '', body?: string) {
+  if (isPresentation) return presentationEvidence(file);
   const user = getFirebaseServices()?.auth.currentUser;
   if (!user) throw Error('Vuelve a iniciar sesión');
   const res = await fetch('/api/chain' + file, {
@@ -30,6 +33,31 @@ export async function api(file = '', body?: string) {
   return res;
 }
 export function ChainProvider({ children }: { children: ReactNode }) {
+  return isPresentation ? <JuryProvider>{children}</JuryProvider> : <ConnectedProvider>{children}</ConnectedProvider>;
+}
+
+function JuryProvider({ children }: { children: ReactNode }) {
+  const { currentRole, reports } = useDemoRepository();
+  const [events, setEvents] = useState(initialPresentationRows);
+  const latest = useRef(events);
+  const p = { uid: 'demo-' + currentRole.toLowerCase(), role: currentRole, org: '' };
+  const alerts: CollectionAlert[] = ALERT_ROLES.includes(currentRole) ? reports.map((report) => ({
+    id: report.id, coords: report.coords, material: report.aiMaterial || report.declaredMaterial,
+    risk: report.mapStatus === 'urgente_riesgo', demo: true,
+  })) : [];
+  const reload = useCallback(async () => setEvents(latest.current), []);
+  const save: Store['save'] = async (kind, parent, data) => {
+    latest.current = appendPresentationEvent(latest.current, p, kind, parent, data);
+    setEvents(latest.current);
+  };
+  return (
+    <Context.Provider value={{ rows: presentationRows(events), demo: true, alerts, p, save, reload, error: '', loading: false }}>
+      {children}
+    </Context.Provider>
+  );
+}
+
+function ConnectedProvider({ children }: { children: ReactNode }) {
   const { authProfile } = useDemoRepository();
   const uid = authProfile?.uid || '',
     role = authProfile?.role || '';
