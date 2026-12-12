@@ -278,9 +278,10 @@ export default function CollectionMarketPage() {
             <Card key={alert.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div>
                 <p className="font-bold">{alert.material}</p>
-                <p className="text-xs text-tp-muted">{alert.risk ? 'Posible riesgo · ' : ''}Ubicación aproximada{alert.demo ? ' · Demo' : ''}</p>
+                <p className="text-xs text-tp-muted">{alert.risk ? 'Posible riesgo · ' : ''}{alert.title || 'Ubicación aproximada'}{alert.demo ? ' · Demo' : ''}</p>
               </div>
-              <ButtonLink size="sm" to="/mapa" state={{ focusCollection: 'alerta-' + alert.id }}>Ver punto</ButtonLink>
+              <ButtonLink size="sm" to="/mapa" state={isPresentation && !alert.risk
+                ? { focusPickup: alert.id } : { focusCollection: 'alerta-' + alert.id }}>Ver punto</ButtonLink>
             </Card>
           ))}
         </section>

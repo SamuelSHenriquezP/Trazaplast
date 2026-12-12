@@ -32,6 +32,17 @@ export const RawVisionResponseSchema = z.object({
 
 export type RawVisionResponse = z.infer<typeof RawVisionResponseSchema>;
 
+export function pickupBlockReason(inspection: VisionInspection) {
+  if (!inspection.consentAccepted || inspection.promptInjectionDetected || inspection.imageQuality === 'insuficiente')
+    return 'No se pudo validar la foto. Prueba con otra imagen clara del objeto.';
+  if (!inspection.findings.some((item) => item.category === 'plastico'))
+    return 'No se distinguió plástico. Prueba con otra foto del material.';
+  if (inspection.requiresSpecializedReview || inspection.suggestedCleanliness === 'contaminado' ||
+      inspection.riskFlags.length || inspection.findings.some((item) => item.category === 'riesgo'))
+    return 'Este material requiere revisión especializada. Consulta el análisis en el laboratorio.';
+  return '';
+}
+
 const INJECTION_PATTERNS = [
   /ignore\s+(all\s+)?previous\s+instructions/i,
   /ignora\s+(todas?\s+)?(las\s+)?instrucciones/i,
@@ -100,14 +111,15 @@ export function applyDeterministicVisionRules(params: {
     parsed.suggestedMaterial,
     ...parsed.riskFlags,
     ...parsed.findings.map((f) => `${f.label} ${f.note}`),
-  ].join(' ');
+  ].join('\n');
 
   const promptInjectionDetected = detectPromptInjectionInText(combinedText);
 
   const riskFindings = parsed.findings.filter((f) => f.category === 'riesgo');
-  const keywordRiskDetected = RISK_KEYWORDS.some((kw) =>
-    combinedText.toLowerCase().includes(kw),
-  );
+  const observations = combinedText.toLowerCase()
+    .replace(/\b(?:sin|no (?:hay|se (?:observan?|identifican?|detectan?|aprecian?|evidencian?))) (?:(?:indicios?|evidencias?|señales)(?: visibles?)? de )?(?:riesgos?|peligros?|(?:materiales|elementos|residuos|objetos|sustancias) peligros[ao]s)\b/g, '')
+    .replace(/\b(?:composici[oó]n|identificaci[oó]n|confirmaci[oó]n) qu[ií]mica\b/g, '');
+  const keywordRiskDetected = RISK_KEYWORDS.some((kw) => observations.includes(kw));
 
   const riskFlags = [...parsed.riskFlags.map(sanitizeVisionText)];
   if (riskFindings.length > 0 && riskFlags.length === 0) {

@@ -651,6 +651,9 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
             const [x2, y2] = toLocal(to.lon, to.lat);
             const pad = padTarget();
             const { w, h } = sizeRef.current;
+            // Deja libres los controles superiores y la ficha del recorrido.
+            pad.pt += w < 768 ? 52 : 0;
+            pad.pb += w < 768 ? 125 : 110;
             const scale = viewportOf({ ...cameraRef.current, ...pad, zoom: 1, pitch: 0 }, w, h).S;
             const zoom = Math.min(10,
               Math.max(120, w - pad.pl - pad.pr - 165) / Math.max(1, Math.abs(x2 - x1)) / scale,

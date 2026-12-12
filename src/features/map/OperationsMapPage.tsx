@@ -56,6 +56,8 @@ import { useDemoRepository } from '@/services/repository/DemoRepository';
 import type { TerritorialZone, ZoneCategory } from '@/types/domain';
 import { useMapCamera } from './MapCameraContext';
 import { collectionRoute } from './collectionRoute';
+import { AnalysisPhoto } from '@/features/reports/AnalysisPhoto';
+import { isPresentation } from '@/presentation';
 import {
   LEGEND_ITEMS,
   MAP_STATUS_META,
@@ -72,6 +74,7 @@ export function OperationsMapPage() {
     currentUser,
     buyerRequests,
     reports,
+    inspections,
     opportunities,
     lots,
     removeReportPoint,
@@ -129,6 +132,10 @@ export function OperationsMapPage() {
   const prevZoneIdRef = useRef(selectedZoneId);
   const pickupId = typeof state?.focusPickup === 'string' ? state.focusPickup : null;
   const route = collectionRoute(markers, selectedMarker?.id ?? null);
+  const pickupReport = reports.find((report) => report.id === route?.pickup.sourceId);
+  const pickupInspection = isPresentation && pickupReport?.aiInspectionId
+    ? inspections.find((item) => item.id === pickupReport.aiInspectionId) : undefined;
+  const photoDialog = useRef<HTMLDialogElement>(null);
 
   const [draftTitle, setDraftTitle] = useState('');
   const [draftMaterial, setDraftMaterial] = useState('Botellas PET transparentes');
@@ -873,14 +880,31 @@ export function OperationsMapPage() {
         <section aria-label="Ruta de recolección" className="pointer-events-auto absolute bottom-16 left-3 z-30 max-w-sm rounded-2xl border border-tp-line bg-tp-white p-3 shadow-hud max-md:right-16 md:left-5 md:p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-medium text-tp-muted">Recolección → Acopio · Trayecto ilustrativo</p>
-              <h2 className="mt-1 font-bold text-tp-petrol">
+              <p className="text-xs font-medium text-tp-muted">Recolección · Trayecto ilustrativo</p>
+              <h2 className="font-bold text-tp-petrol md:mt-1">
                 {zones.find((zone) => zone.id === route.pickup.sectorId)?.name ?? 'Cartagena'} → Chambacú
               </h2>
             </div>
             <button aria-label="Cerrar ruta" onClick={() => selectMarker(null)} className="p-1"><X size={18} /></button>
           </div>
-          <p className="mt-1 line-clamp-2 text-sm">{reports.find((report) => report.id === route.pickup.sourceId)?.aiMaterial ?? route.pickup.title}</p>
+          {pickupInspection && pickupReport?.photoDataUrl ? (
+            <>
+              <button type="button" className="mt-1 flex w-full items-center gap-3 text-left" onClick={() => photoDialog.current?.showModal()}>
+                <img className="size-11 rounded-lg object-cover" src={pickupReport.photoDataUrl} alt="" />
+                <span>
+                  <span className="line-clamp-1 text-sm">{pickupInspection.suggestedMaterial}</span>
+                  <span className="text-xs font-bold text-tp-ocean underline">Ver análisis de la foto</span>
+                </span>
+              </button>
+              <dialog aria-label="Análisis de la foto" ref={photoDialog} className="m-auto max-h-[90dvh] w-[min(92vw,560px)] overflow-auto rounded-2xl bg-tp-white p-3 backdrop:bg-black/60">
+                <div className="sticky top-0 z-10 mb-2 flex items-center justify-between bg-tp-white">
+                  <strong>{pickupReport.title}</strong>
+                  <button type="button" className="p-3" aria-label="Cerrar análisis" onClick={() => photoDialog.current?.close()}><X size={20} /></button>
+                </div>
+                <AnalysisPhoto url={pickupReport.photoDataUrl} inspection={pickupInspection} />
+              </dialog>
+            </>
+          ) : <p className="mt-1 line-clamp-2 text-sm">{pickupReport?.aiMaterial ?? route.pickup.title}</p>}
           {route.pickup.status === 'urgente_riesgo' && <p className="text-xs font-bold text-tp-danger">Requiere revisión especializada.</p>}
           <a href={route.directions} className="mt-2 inline-flex items-center gap-2 text-sm font-bold text-tp-ocean" target="_blank" rel="noreferrer">
             <Navigation size={16} /> Ver ruta de referencia en Google Maps

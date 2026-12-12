@@ -48,8 +48,8 @@ const JURY_GOLDEN_PATH: DemoStep[] = [
     step: 4,
     title: 'Prueba la cámara y el análisis',
     route: '/reportes',
-    nature: 'Simulado',
-    description: 'Sube una foto y autoriza el análisis con Gemini. Revisa los recuadros y pulsa Marcar recolección y acopio. La foto de ejemplo usa un resultado simulado.',
+    nature: 'Real',
+    description: 'Elige Centro Histórico o Bocagrande y pulsa Autorizar y subir foto. Gemini analiza tu imagen. Si cumple los requisitos, la demo marca la recolección y abre el mapa. La muestra es simulada.',
   },
   {
     step: 5,

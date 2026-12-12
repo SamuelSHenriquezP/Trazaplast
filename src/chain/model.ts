@@ -72,6 +72,7 @@ export const CHAMBACU = { lat: 10.4266, lon: -75.5401 };
 export const ALERT_ROLES = ['RECUPERADOR', 'GESTOR', 'COMPRADOR', admin];
 export type CollectionAlert = {
   id: string;
+  title?: string;
   material: string;
   coords: { lat: number; lon: number };
   risk: boolean;

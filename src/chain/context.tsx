@@ -42,7 +42,7 @@ function JuryProvider({ children }: { children: ReactNode }) {
   const latest = useRef(events);
   const p = { uid: 'demo-' + currentRole.toLowerCase(), role: currentRole, org: '' };
   const alerts: CollectionAlert[] = ALERT_ROLES.includes(currentRole) ? reports.map((report) => ({
-    id: report.id, coords: report.coords, material: report.aiMaterial || report.declaredMaterial,
+    id: report.id, title: report.title, coords: report.coords, material: report.aiMaterial || report.declaredMaterial,
     risk: report.mapStatus === 'urgente_riesgo', demo: true,
   })) : [];
   const reload = useCallback(async () => setEvents(latest.current), []);

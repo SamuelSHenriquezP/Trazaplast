@@ -1258,7 +1258,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
             const pad = paddingRef.current;
             map.fitBounds([[Math.min(from.lon, to.lon), Math.min(from.lat, to.lat)],
               [Math.max(from.lon, to.lon), Math.max(from.lat, to.lat)]], {
-              padding: { left: pad.left + 90, right: pad.right + 90, top: pad.top + 95, bottom: pad.bottom + 45 },
+              padding: { left: pad.left + 90, right: pad.right + 90, top: pad.top + 135, bottom: pad.bottom + 158 },
               duration: cameraMs(850), maxZoom: 17, pitch: 0, bearing: 0, linear: true,
             });
             onModeChangeRef.current(false);

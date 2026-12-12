@@ -12,11 +12,13 @@ La demo abre directamente con el perfil de **administrador**. El botón **Guía*
 
 ### Prueba 1 · De una foto al mapa
 
-1. Abre [Cámara y reportes](https://trazaplast-demo.web.app/reportes). En **Reporte Ciudadano** pulsa **Subir foto** y selecciona una imagen nítida de una botella o envase. También puedes usar la cámara. Evita rostros y datos personales.
-2. Marca la autorización y pulsa **Analizar foto**. Gemini examina la escena, busca objetos por zonas y contrasta los hallazgos. Verás recuadros numerados sobre la imagen, el material aparente y las advertencias. Si la foto es insuficiente o no se identifica plástico, prueba otra.
-3. Para imágenes subidas, la presentación propone un punto de recolección en el **Centro Histórico de Cartagena**. Es una ubicación de ejemplo. Puedes modificarla con **Cambiar ubicación**. Al tomar una foto desde la cámara, el navegador solicita permiso para usar el GPS.
-4. Pulsa **Marcar recolección y acopio**. El mapa encuadra el punto de recolección y el acopio de **Chambacú**. La línea discontinua une ambos puntos de forma ilustrativa. Pulsa **Ver ruta de referencia en Google Maps** para calcular el trayecto por calles.
-5. Cierra la tarjeta de la ruta para volver al mapa completo. En **Mercado y acopio → Alertas de plástico** puedes volver a consultar el punto durante la misma sesión de demostración.
+1. Abre [Reportar plástico](https://trazaplast-demo.web.app/reportes). Elige **Centro Histórico** o **Bocagrande**. Son ubicaciones de ejemplo de Cartagena.
+2. Pulsa **Autorizar y subir foto** y elige una imagen nítida de una botella o un envase. Evita rostros y datos personales. El escaneo comienza al seleccionar el archivo. Gemini examina la escena, busca objetos por zonas y contrasta los hallazgos. Los recuadros numerados corresponden a los objetos detectados.
+3. Si la imagen permite distinguir plástico y supera la revisión de riesgos, la demo crea una alerta de recolección y abre el mapa automáticamente. Pulsa **Ver análisis** para detener la transición y revisar los detalles. Una foto insuficiente, sin plástico identificado, con contaminación peligrosa o con indicios de riesgo queda fuera de la recolección automática. El resultado visual es orientativo y no certifica la composición ni el peso.
+4. En el mapa verás el punto de recolección y la referencia de acopio en **Chambacú**. La línea discontinua es ilustrativa. Puedes volver a abrir la foto con **Ver análisis de la foto** o calcular el trayecto por calles con **Ver ruta de referencia en Google Maps**.
+5. Cierra la tarjeta de la ruta para volver al mapa completo. En **Mercado y acopio → Alertas de plástico** puedes consultar el punto durante la misma sesión de demostración. Cambia al perfil de **Recuperador** en la misma pestaña y pulsa **Ver punto** en la alerta para volver a abrir el recorrido.
+
+Para tomar una foto en el lugar, indicar otra dirección o añadir una descripción, usa **Cámara y reporte con GPS**. Este formulario permite confirmar la ubicación antes de registrar el reporte. El escáner y el laboratorio siguen disponibles en sus respectivas pestañas.
 
 **Privacidad y alcance.** Cuando eliges una foto propia y autorizas su análisis, el navegador la comprime y la envía a la función de la demo para procesarla con Gemini. La función no recibe las coordenadas ni escribe la imagen o el resultado en Firestore o Storage. Al abrir Google Maps se comparten con ese servicio el origen y el destino. **Usar foto de ejemplo** reproduce una simulación local identificada en pantalla. Si el análisis de una foto propia falla, se muestra el error.
 

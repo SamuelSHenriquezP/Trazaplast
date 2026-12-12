@@ -1,3 +1,5 @@
+import { QuickPickup } from './QuickPickup';
+import { AnalysisPhoto, ScanOverlay } from './AnalysisPhoto';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { allowed, directionsTo, supply, env } from '@/chain/model';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -52,46 +54,6 @@ function isInCartagena({ lon, lat }: Coordinates) {
 function isUsableReportPhoto(inspection: VisionInspection | null) {
   return Boolean(inspection && inspection.imageQuality !== 'insuficiente' &&
     !inspection.promptInjectionDetected && inspection.findings.some((item) => item.category === 'plastico'));
-}
-
-function AnalysisPhoto({ url, inspection }: { url: string; inspection: VisionInspection }) {
-  return (
-    <figure className="overflow-hidden rounded-xl border border-tp-line bg-tp-white">
-      <div className="relative mx-auto w-fit max-w-full overflow-hidden bg-tp-petrol">
-        <img src={url} alt="Foto analizada con las zonas señaladas" className="block max-h-[460px] max-w-full" />
-        {inspection.findings.filter((finding) => finding.category !== 'otro').map((finding, index) => (
-          <div
-            key={finding.id}
-            aria-hidden="true"
-            className={`pointer-events-none absolute rounded-md border-2 ${finding.category === 'riesgo' ? 'border-tp-coral bg-tp-coral/10' : 'border-[#90e2b3] bg-[#90e2b3]/10'}`}
-            style={{
-              left: `${finding.x}%`, top: `${finding.y}%`,
-              width: `${Math.min(finding.width, 100 - finding.x)}%`,
-              height: `${Math.min(finding.height, 100 - finding.y)}%`,
-            }}
-          >
-            <span className="absolute top-0 left-0 rounded-br bg-tp-petrol px-1.5 py-0.5 text-xs font-bold text-white">{index + 1}</span>
-          </div>
-        ))}
-      </div>
-      <figcaption className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-bold">{inspection.suggestedMaterial}</p>
-          <TruthBadge kind={inspection.isSimulated ? 'simulated' : 'ai'} />
-        </div>
-        <p className="text-sm text-tp-muted">{inspection.stage1SceneSummary}</p>
-        {inspection.findings.length > 0 && (
-          <ol className="grid gap-2 text-sm sm:grid-cols-2">
-            {inspection.findings.filter((finding) => finding.category !== 'otro').map((finding, index) => (
-              <li key={finding.id} className="rounded-lg bg-tp-bg px-3 py-2">
-                <span className="mr-2 font-bold text-tp-ocean">{index + 1}</span>{finding.label}
-              </li>
-            ))}
-          </ol>
-        )}
-      </figcaption>
-    </figure>
-  );
 }
 
 function buildDemoSamplePhoto(label: string, accent: string): string {
@@ -179,6 +141,7 @@ export function ReportsAndVisionPage() {
   const [lotWeightKg, setLotWeightKg] = useState<number>(0);
   const [aiSuggestedFields, setAiSuggestedFields] = useState(false);
 
+  const [quick, setQuick] = useState(isPresentation && !draft);
   const [reportStep, setReportStep] = useState<1 | 2 | 3>(1);
   const [repPhotoUrl, setRepPhotoUrl] = useState<string | null>(null);
   const [repPhotoMeta, setRepPhotoMeta] = useState<string>('');
@@ -648,8 +611,8 @@ export function ReportsAndVisionPage() {
     <motion.div {...pageTransition} className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
       <PageHeader
         eyebrow="TRAZAPLAST Vision · Campo y Ciudadanía"
-        title={isPresentation ? 'Reconoce el plástico y ubica la recolección' : 'Escáner Inteligente, Reportes y Laboratorio Visual'}
-        description="Identifica materiales en una foto, reporta un punto de acumulación o revisa una inspección."
+        title={isPresentation ? 'Del plástico al mapa' : 'Escáner Inteligente, Reportes y Laboratorio Visual'}
+        description={isPresentation ? undefined : 'Identifica materiales en una foto, reporta un punto de acumulación o revisa una inspección.'}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <TruthBadge
@@ -678,9 +641,9 @@ export function ReportsAndVisionPage() {
         value={tab}
         onChange={(v) => setTab(v as VisionTab)}
         options={[
-          { value: 'escaner', label: 'Escáner y Cámara Asistida' },
-          { value: 'reporte', label: 'Reporte Ciudadano (3 pasos)' },
-          { value: 'laboratorio', label: 'Laboratorio Visual (3 etapas)' },
+          { value: 'escaner', label: isPresentation ? 'Escáner' : 'Escáner y Cámara Asistida' },
+          { value: 'reporte', label: isPresentation ? 'Reportar plástico' : 'Reporte Ciudadano (3 pasos)' },
+          { value: 'laboratorio', label: isPresentation ? 'Laboratorio' : 'Laboratorio Visual (3 etapas)' },
         ]}
       />
 
@@ -710,7 +673,7 @@ export function ReportsAndVisionPage() {
                       <img
                         src={scanPhotoUrl}
                         alt="Captura de residuo para inspección"
-                        className="h-full w-full object-cover"
+                        className="h-full w-full object-contain"
                       />
                     ) : (
                       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
@@ -725,14 +688,14 @@ export function ReportsAndVisionPage() {
                       </div>
                     )}
 
-                    <div
+                    {scanLoading ? <ScanOverlay /> : <div
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-6 rounded-xl border-2 border-dashed border-tp-sage/65"
                     >
                       <span className="absolute top-2 left-2 rounded-md bg-tp-petrol/85 px-2 py-0.5 text-[10px] font-medium tracking-wider text-tp-sage uppercase">
                         Marco de detección · Modo rápido
                       </span>
-                    </div>
+                    </div>}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-tp-petrol/90 p-3">
@@ -905,6 +868,7 @@ export function ReportsAndVisionPage() {
                           setRepInspection(scanResult);
                           setRepMaterial(scanResult.suggestedMaterial);
                           setRepError('');
+                          setQuick(false);
                           setReportStep(2);
                           setTab('reporte');
                         }}>Marcar punto de recolección</Button>
@@ -1038,7 +1002,16 @@ export function ReportsAndVisionPage() {
 
           {tab === 'reporte' && (
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-              <Card className="space-y-5">
+              <Card className="min-w-0 space-y-5">
+                {quick ? (
+                  <QuickPickup onDetailed={() => setQuick(false)} sample={() => buildDemoSamplePhoto('Reporte Playa', '#397D9B')} />
+                ) : <>
+                {isPresentation && reportStep === 1 && (
+                  <Button size="sm" disabled={repAnalyzing || repPhotoLoading || cameraStarting} onClick={() => {
+                    stopCamera();
+                    setQuick(true);
+                  }}>Volver al reporte rápido</Button>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     {[1, 2, 3].map((s) => (
@@ -1164,7 +1137,7 @@ export function ReportsAndVisionPage() {
                     )}
                     {repPhotoLoading && <p role="status" className="text-sm text-tp-muted">Preparando foto…</p>}
 
-                    {repPhotoUrl && !cameraActive && !repInspection && (
+                    {repPhotoUrl && !cameraActive && !repInspection && !repAnalyzing && (
                       <div className="overflow-hidden rounded-xl border border-tp-line">
                         <img
                           src={repPhotoUrl}
@@ -1176,8 +1149,8 @@ export function ReportsAndVisionPage() {
                         </p>
                       </div>
                     )}
-                    {repPhotoUrl && repInspection && !cameraActive && (
-                      <AnalysisPhoto url={repPhotoUrl} inspection={repInspection} />
+                    {repPhotoUrl && (repInspection || repAnalyzing) && !cameraActive && (
+                      <AnalysisPhoto url={repPhotoUrl} inspection={repInspection} simulated={reportExample} />
                     )}
                     {(repCoords || repLocating) && (
                       <p className="rounded-lg bg-tp-bg p-2 text-xs text-tp-petrol" aria-live="polite">
@@ -1432,9 +1405,10 @@ export function ReportsAndVisionPage() {
                     </div>
                   </div>
                 )}
+                </>}
               </Card>
 
-              <Card className="space-y-3">
+              <Card className="min-w-0 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-tp-ink">
                     Reportes registrados ({reports.length})
@@ -1567,6 +1541,7 @@ export function ReportsAndVisionPage() {
                 >
                   {labRunning ? 'Ejecutando 3 etapas...' : 'Ejecutar análisis profundo (3 etapas)'}
                 </Button>
+                {labRunning && labPhotoUrl && <AnalysisPhoto url={labPhotoUrl} inspection={null} />}
               </Card>
 
               {labError && (
