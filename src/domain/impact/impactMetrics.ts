@@ -28,7 +28,12 @@ export interface ImpactMetricsResult {
   deliveredKg: number;
   utilizationConfirmedKg: number;
   avgAttentionHours: number | null;
-  sectorConcentration: Array<{ sector: string; reportes: number; kgDeclarados: number; kgVerificados: number }>;
+  sectorConcentration: Array<{
+    sector: string;
+    reportes: number;
+    kgDeclarados: number;
+    kgVerificados: number;
+  }>;
   materialDistribution: Array<{ material: string; kg: number }>;
   temporalSeries: Array<{ fecha: string; declaradosKg: number; verificadosKg: number }>;
   economicSimulation: {
@@ -80,8 +85,7 @@ export function computeImpactMetrics(params: {
   const matchZone = (cat: ZoneCategory) =>
     filters.zoneCategory === 'all' || cat === filters.zoneCategory;
   const matchMat = (mat: string) =>
-    filters.material === 'all' ||
-    mat.toLowerCase().includes(filters.material.toLowerCase());
+    filters.material === 'all' || mat.toLowerCase().includes(filters.material.toLowerCase());
   const matchOrg = (org?: string) =>
     filters.organization === 'all' ||
     (org ?? '').toLowerCase() === filters.organization.toLowerCase();
@@ -108,8 +112,6 @@ export function computeImpactMetrics(params: {
       matchOrg(l.organizationName ?? 'Red local de recuperadores') &&
       isWithinDateRange(l.createdAt, filters.dateRange, nowMs),
   );
-
-  const uniqueLotIds = new Set(uniqueLots.map((l) => l.id));
 
   let declaredRecoveredKg = 0;
   let verifiedRecoveredKg = 0;
@@ -143,16 +145,16 @@ export function computeImpactMetrics(params: {
     verifiedRecoveredKg += verified;
 
     if (lot.status === 'entregado' || lot.status === 'aprovechamiento_confirmado') {
-      deliveredKg += verified > 0 ? verified : lot.declaredWeightKg;
+      deliveredKg += lot.verifiedWeightKg ?? lot.declaredWeightKg;
     }
     if (lot.status === 'aprovechamiento_confirmado') {
-      utilizationConfirmedKg += verified > 0 ? verified : lot.declaredWeightKg;
+      utilizationConfirmedKg += lot.verifiedWeightKg ?? lot.declaredWeightKg;
     }
 
     const matKey = lot.verifiedMaterial ?? lot.declaredMaterial;
     materialMap.set(
       matKey,
-      (materialMap.get(matKey) ?? 0) + (verified > 0 ? verified : lot.declaredWeightKg),
+      (materialMap.get(matKey) ?? 0) + (lot.verifiedWeightKg ?? lot.declaredWeightKg),
     );
 
     const sec = ensureSector(lot.sectorId);
@@ -182,12 +184,12 @@ export function computeImpactMetrics(params: {
   // Tiempo promedio de atención (horas entre creación del lote y entrega confirmada)
   const attentionHours: number[] = [];
   for (const d of deliveries) {
-    if (!d.lotId || !uniqueLotIds.has(d.lotId)) continue;
-    const lot = uniqueLots.find((l) => l.id === d.lotId);
-    if (!lot) continue;
-    const diff = Date.parse(d.date) - Date.parse(lot.createdAt);
-    if (Number.isFinite(diff) && diff >= 0) {
-      attentionHours.push(diff / 3_600_000);
+    if (d.status !== 'recibida' && d.status !== 'aprovechamiento_confirmado') continue;
+    for (const lot of uniqueLots) {
+      if (lot.id !== d.lotId && (!d.consolidationId || lot.consolidationId !== d.consolidationId))
+        continue;
+      const diff = Date.parse(d.date) - Date.parse(lot.createdAt);
+      if (Number.isFinite(diff) && diff >= 0) attentionHours.push(diff / 3_600_000);
     }
   }
   const avgAttentionHours =
@@ -200,8 +202,17 @@ export function computeImpactMetrics(params: {
     buyerRequests.length > 0
       ? buyerRequests.reduce((s, r) => s + r.pricePerKgCop, 0) / buyerRequests.length
       : 1500;
-  const economicBaseKg = verifiedRecoveredKg > 0 ? verifiedRecoveredKg : declaredRecoveredKg;
-  const materialValueCop = Math.round(economicBaseKg * avgPrice);
+  const materialValueCop = Math.round(
+    uniqueLots.reduce(
+      (sum, lot) =>
+        sum +
+        (lot.verifiedWeightKg ?? lot.declaredWeightKg) *
+          (lot.pricePerKgCop ??
+            buyerRequests.find((req) => req.id === lot.buyerRequestId)?.pricePerKgCop ??
+            avgPrice),
+      0,
+    ),
+  );
 
   return {
     reportsReceived: filteredReports.length,

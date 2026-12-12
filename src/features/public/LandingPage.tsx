@@ -26,7 +26,7 @@ import { AnimatedNumber } from '@/components/AnimatedNumber';
 import { BrandLogo } from '@/components/BrandLogo';
 import { ButtonLink } from '@/components/Button';
 import { Card } from '@/components/Card';
-import { Modal } from '@/components/Modal';
+
 import { SpotlightCard } from '@/components/SpotlightCard';
 import { TextReveal } from '@/components/TextReveal';
 import { AuthModal } from '@/features/auth/AuthModal';
@@ -34,15 +34,9 @@ import { useMapCamera } from '@/features/map/MapCameraContext';
 import { LANDING_CAMERA } from '@/features/map/mapConstants';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { formatCop, formatKg } from '@/lib/formatters';
-import {
-  DURATION,
-  EASE_EDITORIAL,
-  LAYOUT_IDS,
-  SPRING_TACTILE,
-  editorialFold,
-} from '@/lib/motion';
+import { DURATION, EASE_EDITORIAL, LAYOUT_IDS, SPRING_TACTILE, editorialFold } from '@/lib/motion';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
-import type { UserRole } from '@/types/domain';
+
 import { StagePreviewMock } from './StagePreviewMock';
 
 interface JourneyStage {
@@ -61,9 +55,9 @@ const JOURNEY_STAGES: JourneyStage[] = [
     id: 'recuperacion',
     step: '01',
     label: 'Recuperación',
-    title: 'Recolección guiada por demanda en playas, canales y zonas turísticas',
+    title: 'Fuentes comerciales y jornadas ambientales',
     summary:
-      'Los recuperadores ven en el mapa 3D qué plástico tiene compra activa hoy, el precio de referencia por kilogramo y el punto de recepción más cercano.',
+      'Los generadores declaran sus acuerdos y disponibilidad. Las jornadas de limpieza documentan el material recuperado y los rechazos.',
     evidence: 'Ubicación georreferenciada + fotografía de campo + peso declarado.',
     outcome: 'Menor incertidumbre comercial y cálculo transparente de ingreso bruto estimado.',
     icon: Recycle,
@@ -83,10 +77,10 @@ const JOURNEY_STAGES: JourneyStage[] = [
     id: 'trazabilidad',
     step: '03',
     label: 'Trazabilidad',
-    title: 'Lotes individuales, consolidación y pasaporte digital QR',
+    title: 'Peso neto, historial y código QR por lote',
     summary:
-      'Cada lote recibe un código único (ej. TP-00021) y conserva su historial de eventos. Varios recuperadores pueden agrupar lotes compatibles para cubrir mínimos industriales.',
-    evidence: 'Línea de tiempo verificable pública sin exponer datos personales ni privados.',
+      'El lote conserva su origen, la clasificación confirmada y cada pesaje documentado. El QR abre el historial para las personas autorizadas.',
+    evidence: 'Línea de tiempo con acceso restringido sin exponer datos personales ni privados.',
     outcome: 'Transparencia auditable desde el origen hasta el transformador.',
     icon: QrCode,
   },
@@ -97,8 +91,9 @@ const JOURNEY_STAGES: JourneyStage[] = [
     title: 'Compatibilidad determinista y abastecimiento recurrente',
     summary:
       'Las empresas transformadoras publican pedidos semanales o mensuales. Un motor determinista valida cada requisito obligatorio antes de reservar o trasladar el lote.',
-    evidence: 'Evaluación explícita: Cumple, No cumple o Pendiente de verificación.',
-    outcome: 'Suministro constante, limpio y verificable para la industria local.',
+    evidence:
+      'La evaluación indica si hay compatibilidad, condiciones por acordar, incompatibilidad o información insuficiente.',
+    outcome: 'El comprador puede solicitar ajustes o rechazar una propuesta con un motivo.',
     icon: Factory,
   },
   {
@@ -109,7 +104,7 @@ const JOURNEY_STAGES: JourneyStage[] = [
     summary:
       'Al confirmar la recepción física se emite la constancia digital de entrega y trazabilidad, actualizando el mapa 3D sin doble conteo entre estados.',
     evidence: 'Separación estricta entre valores estimados, declarados y verificados.',
-    outcome: 'Ingreso demostrable para el recuperador e impacto medible para Cartagena.',
+    outcome: 'El saldo distingue cobros confirmados, facturas pendientes y costos.',
     icon: BarChart3,
   },
 ];
@@ -145,9 +140,9 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
     step: '01',
     sector: 'Playas · Bocagrande',
     align: 'left',
-    title: 'Cada botella en la costa tiene comprador conocido.',
+    title: 'El destino de cada material se documenta por etapas.',
     description:
-      'Antes de recolectar, el recuperador conoce el material con demanda activa, el precio de referencia por kilogramo y el punto de recepción más cercano.',
+      'El recuperador puede consultar requisitos, zonas de recepción y cotizaciones vigentes antes de preparar una oferta.',
     metricLabel: 'Cobertura costera',
     metricValue: 'Bocagrande · El Laguito · Castillogrande',
     pose: {
@@ -179,9 +174,9 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
     step: '03',
     sector: 'Zonas turísticas · Centro y Getsemaní',
     align: 'left',
-    title: 'Lotes consolidados con pasaporte QR verificable.',
+    title: 'Lotes con historial y código QR.',
     description:
-      'Varios recuperadores agrupan lotes compatibles para cumplir mínimos industriales. Un motor determinista valida cada requisito y emite constancia digital PDF + QR.',
+      'El motor de compatibilidad explica los requisitos de compra. El informe PDF registra solo las etapas documentadas.',
     metricLabel: 'Trazabilidad',
     metricValue: 'Código único · Línea de tiempo sin datos privados',
     pose: {
@@ -193,42 +188,9 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
   },
 ];
 
-const REGISTER_ROLES: Array<{
-  role: UserRole;
-  title: string;
-  desc: string;
-  target: string;
-}> = [
-  {
-    role: 'CIUDADANO',
-    title: 'Ciudadano o turista',
-    desc: 'Reporta acumulaciones de plástico y sigue su trazabilidad por QR.',
-    target: '/mapa',
-  },
-  {
-    role: 'RECUPERADOR',
-    title: 'Recuperador',
-    desc: 'Consulta oportunidades activas, precio de referencia y registra lotes.',
-    target: '/dashboard',
-  },
-  {
-    role: 'GESTOR',
-    title: 'Gestor ambiental (ECA)',
-    desc: 'Verifica peso y calidad en recepción y emite constancias.',
-    target: '/dashboard',
-  },
-  {
-    role: 'COMPRADOR',
-    title: 'Empresa transformadora',
-    desc: 'Publica demanda recurrente y reserva lotes compatibles.',
-    target: '/dashboard',
-  },
-];
-
 export function LandingPage() {
   const navigate = useNavigate();
-  const { buyerRequests, opportunities, lots, reports, setRole, isFirebaseLive, authProfile } =
-    useDemoRepository();
+  const { buyerRequests, opportunities, lots, reports, authProfile } = useDemoRepository();
   const { applyStage, attribution, zones, selectZone, flyToPose } = useMapCamera();
   const isMobile = useIsMobile();
   const reduced = useReducedMotion();
@@ -237,7 +199,7 @@ export function LandingPage() {
   const [activeSpotId, setActiveSpotId] = useState<string>('overview');
   const [activeFlightId, setActiveFlightId] = useState<string>('hero');
   const [onLightSheet, setOnLightSheet] = useState(false);
-  const [registerOpen, setRegisterOpen] = useState(false);
+
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
 
   const heroSectionRef = useRef<HTMLElement | null>(null);
@@ -379,19 +341,9 @@ export function LandingPage() {
     target?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
   };
 
-  const handleRegisterRole = (role: UserRole, target: string) => {
-    setRole(role);
-    setRegisterOpen(false);
-    navigate(target);
-  };
+  const activeStage = JOURNEY_STAGES.find((s) => s.id === activeStageId) ?? JOURNEY_STAGES[0]!;
 
-  const activeStage =
-    JOURNEY_STAGES.find((s) => s.id === activeStageId) ?? JOURNEY_STAGES[0]!;
-
-  const recoveredKg = lots.reduce(
-    (sum, l) => sum + (l.verifiedWeightKg ?? l.declaredWeightKg),
-    0,
-  );
+  const recoveredKg = lots.reduce((sum, l) => sum + (l.verifiedWeightKg ?? l.declaredWeightKg), 0);
   const totalDemandKg = buyerRequests.reduce((sum, r) => sum + r.targetQuantityKg, 0);
   const maxPriceCop = buyerRequests.reduce((max, r) => Math.max(max, r.pricePerKgCop), 0);
   const openOpsCount = opportunities.filter((o) => o.status !== 'completada').length;
@@ -408,9 +360,7 @@ export function LandingPage() {
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-4 pt-4 sm:px-6 lg:px-8">
         <div
           className={`pointer-events-auto mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 transition-all duration-300 ${
-            onLightSheet
-              ? 'tp-hud rounded-full px-6'
-              : 'border-b border-white/10 px-1 pb-2'
+            onLightSheet ? 'tp-hud rounded-full px-6' : 'border-b border-white/10 px-1 pb-2'
           }`}
         >
           <Link to="/" aria-label="Trazaplastic inicio" className="shrink-0">
@@ -457,7 +407,7 @@ export function LandingPage() {
             />
 
             {/* Ingresa sin fondo */}
-            {isFirebaseLive && !authProfile ? (
+            {!authProfile ? (
               <button
                 type="button"
                 onClick={() => setAuthModalMode('login')}
@@ -482,16 +432,15 @@ export function LandingPage() {
               </Link>
             )}
 
-            {/* Regístrate en Azul oceánico (#397D9B) */}
-            <button
-              type="button"
-              onClick={() =>
-                isFirebaseLive ? setAuthModalMode('register') : setRegisterOpen(true)
-              }
-              className="inline-flex min-h-9 cursor-pointer items-center rounded-full bg-tp-ocean px-4 text-sm font-medium text-white transition-colors hover:bg-[#2f6c87] active:scale-[0.98]"
-            >
-              Regístrate
-            </button>
+            {!authProfile && (
+              <button
+                type="button"
+                onClick={() => setAuthModalMode('register')}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full bg-tp-ocean px-4 text-sm font-medium text-white transition-colors hover:bg-[#2f6c87] active:scale-[0.98]"
+              >
+                Regístrate
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -568,13 +517,24 @@ export function LandingPage() {
                 style={isMobile ? undefined : { y: heroCopyY, opacity: heroCopyOpacity }}
                 className="max-w-lg lg:col-span-6"
               >
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, ease: EASE_EDITORIAL }}
+                  className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/16 bg-[#0c222c]/72 px-3.5 py-1.5 text-[11px] font-medium tracking-[0.06em] text-tp-ice/90 uppercase backdrop-blur-md"
+                >
+                  <span className="h-2 w-2 rounded-full bg-[#68F2A3] shadow-[0_0_8px_#68F2A3]" />
+                  Cartagena de Indias · Cartografía 3D en vivo
+                </motion.div>
+
                 <TextReveal
                   as="h1"
-                  className="font-display text-[clamp(2.6rem,5vw,4.3rem)] leading-[1.03] font-bold tracking-[-0.035em] text-white"
+                  className="font-display text-[clamp(2rem,3.8vw,3.5rem)] leading-[1.03] font-bold tracking-[-0.035em] text-white"
                   lines={[
-                    'El plástico tiene',
+                    'Conectamos el plástico',
+                    'recuperado con quienes',
                     <span key="l2" className="text-tp-sage">
-                      un nuevo destino<span className="text-tp-coral">.</span>
+                      pueden aprovecharlo<span className="text-tp-coral">.</span>
                     </span>,
                   ]}
                 />
@@ -585,27 +545,34 @@ export function LandingPage() {
                   transition={{ duration: 0.55, delay: 0.22, ease: EASE_EDITORIAL }}
                   className="mt-4 max-w-md text-[15px] leading-relaxed font-normal text-tp-ice/88 sm:text-base"
                 >
-                  Reporta plástico en Cartagena y conéctalo con recuperadores e industria local con
-                  trazabilidad verificable.
+                  Trazaplastic articula fuentes de residuos, organizaciones de recicladores y
+                  compradores industriales mediante clasificación, trazabilidad y seguimiento de
+                  materiales en Cartagena.
                 </motion.p>
 
-                {/* Único CTA grande a la izquierda en Naranja coral (#E58A56) */}
+                {/* CTA principal en Naranja coral (#E58A56) + acceso secundario al mapa 3D */}
                 <motion.div
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: 0.32, ease: EASE_EDITORIAL }}
-                  className="mt-8"
+                  className="mt-8 flex flex-wrap items-center gap-3"
                 >
                   <ButtonLink
                     to="/mapa"
                     variant="accent"
                     size="lg"
-                    className="group min-h-14 rounded-full px-9 text-base font-bold shadow-hud"
+                    className="group min-h-14 rounded-full px-8 text-base font-bold shadow-hud"
                     icon={<MapPin className="h-5 w-5" />}
                   >
-                    Reportar plástico
+                    Explorar la plataforma
                     <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
                   </ButtonLink>
+                  <Link
+                    to="/organizaciones"
+                    className="tp-glass-dark inline-flex min-h-14 items-center gap-2 rounded-full px-6 text-sm font-medium text-tp-bg transition-colors hover:bg-[#143847]/85 hover:text-white"
+                  >
+                    Vincular una organización
+                  </Link>
                 </motion.div>
               </motion.div>
 
@@ -727,9 +694,8 @@ export function LandingPage() {
                       <AnimatedNumber value={openOpsCount + reports.length} />
                     </p>
                     <p className="mt-0.5 text-xs font-light text-tp-ice/70">
-                      <span className="tp-num font-medium text-tp-bg">{openOpsCount}</span>{' '}
-                      misiones ·{' '}
-                      <span className="tp-num font-medium text-tp-bg">{reports.length}</span>{' '}
+                      <span className="tp-num font-medium text-tp-bg">{openOpsCount}</span> misiones
+                      · <span className="tp-num font-medium text-tp-bg">{reports.length}</span>{' '}
                       reportes
                     </p>
                   </div>
@@ -776,10 +742,7 @@ export function LandingPage() {
                     transition={{ duration: 0.72, ease: EASE_EDITORIAL }}
                     className={`w-full max-w-md ${fromLeft ? 'mr-auto' : 'ml-auto'}`}
                   >
-                    <SpotlightCard
-                      surface="dark"
-                      className="tp-glass-dark rounded-3xl p-6 sm:p-8"
-                    >
+                    <SpotlightCard surface="dark" className="tp-glass-dark rounded-3xl p-6 sm:p-8">
                       <span className="inline-flex items-center gap-2 text-[11px] font-medium tracking-[0.12em] text-tp-ice/85 uppercase">
                         <span className="tp-num rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-tp-bg">
                           {chapter.step}
@@ -851,7 +814,7 @@ export function LandingPage() {
                   as="h2"
                   inView
                   className="tp-title mt-3 text-3xl md:text-5xl"
-                  lines={['De la costa de Cartagena a', 'insumo industrial verificado.']}
+                  lines={['Del origen del plástico', 'al destino documentado.']}
                 />
               </div>
               <p className="text-sm leading-relaxed text-tp-muted md:col-span-4 md:text-right">
@@ -951,10 +914,7 @@ export function LandingPage() {
           </section>
 
           {/* Bento Grid de audiencias */}
-          <section
-            id="ecosistema"
-            className="border-t border-tp-line bg-tp-white py-16 md:py-24"
-          >
+          <section id="ecosistema" className="border-t border-tp-line bg-tp-white py-16 md:py-24">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <div className="grid grid-cols-1 items-end gap-6 border-b border-tp-line pb-8 md:grid-cols-12">
                 <div className="md:col-span-8">
@@ -1005,7 +965,7 @@ export function LandingPage() {
                         Transparencia económica
                       </p>
                       <p className="tp-num mt-1.5 text-xs font-medium text-tp-bg">
-                        Peso (kg) × Precio ($/kg) = Ingreso bruto estimado
+                        Peso aceptado × precio acordado = valor de venta
                       </p>
                       <p className="mt-1 text-[11px] font-light text-tp-ice/70">
                         Siempre aclarando costos operativos no descontados.
@@ -1040,17 +1000,12 @@ export function LandingPage() {
                         Reporta acumulaciones en tres pasos.
                       </h3>
                       <p className="mt-2 text-sm leading-relaxed text-tp-muted">
-                        Ubica automáticamente tu calle o selecciona el punto en Cartagena y sigue
-                        su recorrido por pasaporte QR.
+                        Ubica automáticamente tu calle o selecciona el punto en Cartagena y sigue su
+                        recorrido por pasaporte QR.
                       </p>
                     </div>
                     <div className="pt-2">
-                      <ButtonLink
-                        to="/mapa"
-                        variant="secondary"
-                        size="sm"
-                        className="rounded-full"
-                      >
+                      <ButtonLink to="/mapa" variant="secondary" size="sm" className="rounded-full">
                         Reportar plástico
                       </ButtonLink>
                     </div>
@@ -1126,6 +1081,56 @@ export function LandingPage() {
             </div>
           </section>
 
+          <section className="bg-tp-bg px-6 py-16 text-tp-petrol">
+            <div className="mx-auto max-w-6xl space-y-6">
+              <h2 className="text-3xl font-bold">Dos fuentes. Dos resultados. Una plataforma.</h2>
+              <p>
+                La oferta dispersa y los requisitos de compra dificultan conectar a generadores,
+                recicladores e industria. Cada recorrido conserva sus pesos, responsables y
+                soportes.
+              </p>
+              <div className="grid gap-6 md:grid-cols-2">
+                <article className="tp-surface space-y-3 p-6">
+                  <h3 className="text-xl font-bold">Abastecimiento comercial</h3>
+                  <p>
+                    Hoteles, restaurantes y empresas verifican sus acuerdos. Los recuperadores
+                    clasifican y pesan cada lote. El comprador define requisitos y confirma los
+                    kilos que acepta.
+                  </p>
+                </article>
+                <article className="tp-surface space-y-3 p-6">
+                  <h3 className="text-xl font-bold">Recuperación ambiental</h3>
+                  <p>
+                    Aliados y gestores organizan jornadas en playas, caños y puntos críticos.
+                    Documentan por separado los materiales con potencial, los rechazos y sus
+                    destinos.
+                  </p>
+                </article>
+              </div>
+              <h3 className="text-xl font-bold">Contexto del sector</h3>
+              <p>
+                El censo de Cartagena de 2023 registró 1.987 recicladores, de los cuales 1.131
+                estaban asociados y 856 no pertenecían a una asociación. La afiliación por sí sola
+                no determina la formalización.
+              </p>
+              <p>
+                Colombia registró 1.197.414 toneladas de plásticos aprovechados en 2024, entre ellas
+                395.601 de PET. Estas cifras nacionales son referencias del sector y se excluyen de
+                los indicadores de Trazaplastic.
+              </p>
+              <div className="flex flex-wrap gap-5 text-sm font-bold text-tp-ocean">
+                <a href="https://www.cartagena.gov.co/transparencia/215-politicas-lineamientos-manuales/lineamientos/decreto-1980-30-diciembre-2024-actualizacion-plan-gestion-integral-residuos-solidos-pgirs">
+                  PGIRS de Cartagena
+                </a>
+                <a href="https://www.invemar.org.co/es/web/guest/noticias/-/asset_publisher/k4yPhAR2OUnT/content/invemar-actualiza-diagn%25C3%25B3stico-y-advierte-brechas-cr%25C3%25ADticas-en-la-gesti%25C3%25B3n-de-pl%25C3%25A1sticos-en-cartagena-y-barranquilla">
+                  Diagnóstico INVEMAR
+                </a>
+                <a href="https://www.superservicios.gov.co/sites/default/files/2025-12/Informe-sectorial-de-la-actividad-de-aprovechamiento-2024.pdf">
+                  Superservicios 2024
+                </a>
+              </div>
+            </div>
+          </section>
           <footer className="border-t border-tp-line bg-tp-bg py-8">
             <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
               <div className="flex items-center gap-3">
@@ -1158,30 +1163,6 @@ export function LandingPage() {
         </div>
       </motion.div>
 
-      {/* Modal funcional de Registro rápido por rol (propósito real del botón Regístrate) */}
-      <Modal
-        open={registerOpen}
-        onClose={() => setRegisterOpen(false)}
-        title="Elige cómo participar en Trazaplastic"
-      >
-        <p className="mb-4 text-sm text-tp-muted">
-          Selecciona tu rol para ingresar al entorno interactivo de Cartagena con las herramientas
-          correspondientes.
-        </p>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {REGISTER_ROLES.map((item) => (
-            <button
-              key={item.role}
-              type="button"
-              onClick={() => handleRegisterRole(item.role, item.target)}
-              className="flex cursor-pointer flex-col items-start rounded-xl border border-tp-line bg-tp-bg p-4 text-left transition-colors hover:border-tp-ocean hover:bg-tp-ice/60"
-            >
-              <span className="text-sm font-bold text-tp-ink">{item.title}</span>
-              <span className="mt-1 text-xs leading-relaxed text-tp-muted">{item.desc}</span>
-            </button>
-          ))}
-        </div>
-      </Modal>
       <AuthModal
         open={authModalMode !== null}
         initialMode={authModalMode ?? 'login'}

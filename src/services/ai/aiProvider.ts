@@ -1,3 +1,4 @@
+import { isFirebaseConfigured } from '@/services/firebase/environment';
 import {
   RawVisionResponseSchema,
   applyDeterministicVisionRules,
@@ -133,9 +134,7 @@ function buildSimulatedVisionPayload(req: VisionAnalyzeRequest): RawVisionRespon
         },
       ],
       riskFlags: ['Posible vidrio roto / material cortopunzante en la zona de acopio.'],
-      limitations: [
-        'Resultado simulado de demostración (sin llamada a Gemini API en servidor).',
-      ],
+      limitations: ['Resultado simulado de demostración (sin llamada a Gemini API en servidor).'],
     };
   }
 
@@ -216,18 +215,27 @@ function buildSimulatedVisionPayload(req: VisionAnalyzeRequest): RawVisionRespon
  * - Si no está configurada, opera en Modo Demostración explícitamente etiquetado.
  */
 export function createAIProvider(): AIProvider {
-  const apiUrl = (import.meta.env.VITE_VISION_API_URL as string | undefined)?.trim();
+  const apiUrl =
+    (import.meta.env.VITE_VISION_API_URL as string | undefined)?.trim() || '/api/vision';
 
-  if (apiUrl) {
+  if (apiUrl && !['demo', 'test'].includes(import.meta.env.MODE)) {
     return {
       modeName: 'live_backend',
       async analyzeImage(req: VisionAnalyzeRequest): Promise<VisionInspection> {
         if (!req.consentAccepted) {
           throw new Error('Se requiere consentimiento explícito antes de enviar la fotografía.');
         }
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (isFirebaseConfigured()) {
+          const { getFirebaseServices } = await import('@/services/firebase/firebaseConfig');
+          const user = getFirebaseServices()?.auth.currentUser;
+          if (!user) throw new Error('Inicia sesión para usar Vision.');
+          headers.Authorization = 'Bearer ' + (await user.getIdToken());
+        }
         const response = await fetch(apiUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(100000),
+          headers,
           body: JSON.stringify({
             imageDataUrl: req.imageDataUrl,
             mode: req.mode,
@@ -236,16 +244,18 @@ export function createAIProvider(): AIProvider {
           }),
         });
         if (!response.ok) {
-          const text = await response.text().catch(() => '');
+          const payload = await response.json().catch(() => null);
           throw new Error(
-            `El servicio real de TRAZAPLAST Vision devolvió error (${response.status}). No se sustituyó por simulación.${text ? ` Detalle: ${text.slice(0, 140)}` : ''}`,
+            payload?.error ||
+              'El análisis está temporalmente fuera de servicio. Puedes clasificar manualmente.',
           );
         }
-        const json = (await response.json()) as { raw: unknown };
+        const json = (await response.json()) as { raw: unknown; id?: string; createdAt?: string };
         const validated = RawVisionResponseSchema.parse(json.raw);
         return applyDeterministicVisionRules({
           raw: validated,
-          id: `vis-${Date.now()}`,
+          id: json.id ?? `vis-${Date.now()}`,
+          createdAt: json.createdAt,
           mode: req.mode,
           provider: 'gemini',
           consentAccepted: req.consentAccepted,

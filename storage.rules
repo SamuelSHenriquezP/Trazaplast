@@ -3,8 +3,11 @@ rules_version = '2';
 // Reglas de Firebase Storage — Trazaplastic (SPEC Sección 19).
 service firebase.storage {
   match /b/{bucket}/o {
-    function isSignedIn() {
-      return request.auth != null;
+    function active(roles) {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider in ['password','github.com']
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.active == true
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in roles;
     }
 
     function isValidImage() {
@@ -18,19 +21,14 @@ service firebase.storage {
             || request.resource.contentType.matches('image/(jpeg|png|webp)'));
     }
 
-    match /reports/{reportId}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && isValidImage();
-    }
-
-    match /lots/{lotId}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && isValidImage();
-    }
-
-    match /deliveries/{deliveryId}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && isValidDocument();
+    match /{folder}/{uid}/{entityId}/{fileName} {
+      allow get: if folder in ['reports','lots','deliveries']
+        && (active(['ADMINISTRADOR']) ||
+          (active(['CIUDADANO','GENERADOR','ALIADO','COMPRADOR','GESTOR','RECUPERADOR']) && uid == request.auth.uid));
+      allow create: if request.auth != null && uid == request.auth.uid && request.resource.size > 0
+        && ((folder == 'reports' && active(['CIUDADANO','GENERADOR','ALIADO','COMPRADOR','RECUPERADOR','GESTOR','ADMINISTRADOR']) && isValidImage())
+          || (folder == 'lots' && active(['RECUPERADOR','GESTOR','ADMINISTRADOR']) && isValidImage())
+          || (folder == 'deliveries' && active(['GESTOR','ADMINISTRADOR']) && isValidDocument()));
     }
 
     match /{allPaths=**} {

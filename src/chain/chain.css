@@ -1,0 +1,85 @@
+.chain {
+  color: var(--color-tp-petrol);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.chain .record {
+  background: white;
+  border: 1px solid var(--color-tp-line);
+  border-radius: 22px;
+  padding: clamp(16px, 2vw, 26px);
+  box-shadow: 0 6px 22px #14322f06;
+}
+.chain h2 {
+  font-size: 19px;
+  font-weight: 700;
+}
+.chain small {
+  font-size: 12px;
+  color: var(--color-tp-muted);
+}
+.chain label {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+}
+.chain :is(input, select, button) {
+  background: white;
+  border: 1px solid var(--color-tp-line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 14px;
+  max-width: 100%;
+}
+.chain :is(input, select) {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  font-weight: 400;
+}
+.chain button,
+.chain a {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.chain a {
+  color: var(--color-tp-ocean);
+}
+.chain button.primary {
+  background: var(--color-tp-petrol);
+  color: white;
+}
+.chain button:hover {
+  border-color: var(--color-tp-coral);
+}
+.chain [role='alert'] {
+  background: #fff3ea;
+  color: #803410;
+  padding: 14px;
+  border-radius: 14px;
+}
+
+.chain .chain-entry[data-line='Comercial'] {
+  border-inline-start: 4px solid var(--color-tp-ocean);
+}
+.chain .chain-entry[data-line='Ambiental'] {
+  border-inline-start: 4px solid var(--color-tp-sage);
+}
+.chain .chain-status {
+  background: #e5efeb;
+  color: #14322f;
+}
+.chain .chain-history {
+  border-top: 1px solid var(--color-tp-line);
+  padding-top: 12px;
+}
+.chain .chain-history summary {
+  padding-block: 8px;
+}
+.chain :is(button, input, select, summary, a):focus-visible {
+  outline: 2px solid var(--color-tp-ocean);
+  outline-offset: 3px;
+}

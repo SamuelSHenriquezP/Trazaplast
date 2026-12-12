@@ -1,27 +1,16 @@
+import { connectAuthEmulator } from 'firebase/auth';
+import { connectFirestoreEmulator } from 'firebase/firestore';
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, type Auth } from 'firebase/auth';
+import {
+  initializeAuth,
+  browserSessionPersistence,
+  browserPopupRedirectResolver,
+  type Auth,
+} from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
-const firebaseConfig = {
-  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim(),
-  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim(),
-  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined)?.trim(),
-  storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined)?.trim(),
-  messagingSenderId: (
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined
-  )?.trim(),
-  appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined)?.trim(),
-};
-
-export function isFirebaseConfigured(): boolean {
-  return Boolean(
-    firebaseConfig.apiKey &&
-      firebaseConfig.authDomain &&
-      firebaseConfig.projectId &&
-      firebaseConfig.appId,
-  );
-}
+import { firebaseConfig, isFirebaseConfigured } from './environment';
 
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
@@ -38,8 +27,15 @@ export function getFirebaseServices(): {
 
   if (!cachedApp) {
     cachedApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-    cachedAuth = getAuth(cachedApp);
+    cachedAuth = initializeAuth(cachedApp, {
+      persistence: browserSessionPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
     cachedDb = getFirestore(cachedApp);
+    if (import.meta.env.MODE === 'demo') {
+      connectAuthEmulator(cachedAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      connectFirestoreEmulator(cachedDb, '127.0.0.1', 8790);
+    }
     cachedStorage = getStorage(cachedApp);
   }
 

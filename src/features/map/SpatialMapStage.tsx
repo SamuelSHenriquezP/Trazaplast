@@ -1,9 +1,13 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { veilTransition } from '@/lib/motion';
 import { CartagenaCanvasFallback } from './CartagenaCanvasFallback';
-import { MapLibreCartagena3D } from './MapLibreCartagena3D';
+
 import { useMapCamera } from './MapCameraContext';
+
+const MapLibreCartagena3D = lazy(() =>
+  import('./MapLibreCartagena3D').then((m) => ({ default: m.MapLibreCartagena3D })),
+);
 
 /**
  * Escenario espacial 3D persistente.
@@ -61,23 +65,25 @@ export function SpatialMapStage() {
       aria-hidden={!isInteractive}
     >
       {engine === 'maplibre' ? (
-        <MapLibreCartagena3D
-          ref={controllerRef}
-          markers={markers}
-          selectedMarkerId={selectedMarkerId}
-          draftCoords={draftCoords}
-          pickMode={pickMode && stageMode === 'map'}
-          selectedZoneId={selectedZoneId}
-          activeCategory={activeCategory}
-          showLinks={layers.links}
-          showLabels={showLabels}
-          onSelectMarker={selectMarker}
-          onSelectZoneId={selectZoneById}
-          onPickCoords={pickCoords}
-          onModeChange={setIs3D}
-          onWebGLFailed={handleWebGLFailed}
-          onReady={markReady}
-        />
+        <Suspense fallback={null}>
+          <MapLibreCartagena3D
+            ref={controllerRef}
+            markers={markers}
+            selectedMarkerId={selectedMarkerId}
+            draftCoords={draftCoords}
+            pickMode={pickMode && stageMode === 'map'}
+            selectedZoneId={selectedZoneId}
+            activeCategory={activeCategory}
+            showLinks={layers.links}
+            showLabels={showLabels}
+            onSelectMarker={selectMarker}
+            onSelectZoneId={selectZoneById}
+            onPickCoords={pickCoords}
+            onModeChange={setIs3D}
+            onWebGLFailed={handleWebGLFailed}
+            onReady={markReady}
+          />
+        </Suspense>
       ) : (
         <CartagenaCanvasFallback
           ref={controllerRef}
@@ -94,7 +100,7 @@ export function SpatialMapStage() {
         />
       )}
 
-      {/* Viñeta suave en portada para legibilidad del titular sin adornos innecesarios */}
+      {/* Atmósfera costera y viñeta cinematográfica en portada (legibilidad sin adornos pesados) */}
       <AnimatePresence>
         {stageMode === 'landing' && (
           <motion.div
@@ -107,11 +113,22 @@ export function SpatialMapStage() {
             className="pointer-events-none absolute inset-0"
             style={{
               background:
-                'radial-gradient(ellipse 70% 74% at 68% 48%, transparent 42%, rgba(12,44,61,0.44) 84%, rgba(12,44,61,0.78) 100%)',
+                'radial-gradient(ellipse 64% 58% at 74% 26%, rgba(139,226,218,0.12) 0%, transparent 62%), radial-gradient(ellipse 72% 76% at 68% 48%, transparent 38%, rgba(9,36,52,0.48) 82%, rgba(7,25,36,0.82) 100%)',
             }}
           />
         )}
       </AnimatePresence>
+
+      {/* Retícula cartográfica técnica ultra-sutil sobre el escenario 3D */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.035]"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, rgba(217,232,235,0.6) 1px, transparent 1px), linear-gradient(to bottom, rgba(217,232,235,0.6) 1px, transparent 1px)',
+          backgroundSize: '64px 64px',
+        }}
+      />
 
       {/* Indicador discreto de carga inicial */}
       <AnimatePresence>

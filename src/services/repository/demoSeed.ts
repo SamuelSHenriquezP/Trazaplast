@@ -11,6 +11,22 @@ import type {
  * Perfiles neutrales de sesión por rol para el entorno de demostración local.
  */
 export const DEMO_USERS: Record<UserRole, DemoUser> = {
+  GENERADOR: {
+    id: 'session-GENERADOR',
+    displayName: 'GENERADOR',
+    role: 'GENERADOR',
+    organizationName: 'Sin asignar',
+    badgeText: 'Demo',
+    isDemo: true,
+  },
+  ALIADO: {
+    id: 'session-ALIADO',
+    displayName: 'ALIADO',
+    role: 'ALIADO',
+    organizationName: 'Sin asignar',
+    badgeText: 'Demo',
+    isDemo: true,
+  },
   CIUDADANO: {
     id: 'session-ciudadano',
     displayName: 'Ciudadano',
@@ -147,8 +163,7 @@ export const RELOOP_DEMO_OPPORTUNITIES: RecoveryOperation[] = [
     estimatedKg: 40,
     pricePerKgCop: 1500,
     status: 'disponible',
-    observations:
-      'Recuperación de botellas PET en un punto de demostración del Centro Histórico.',
+    observations: 'Recuperación de botellas PET en un punto de demostración del Centro Histórico.',
     isDemo: true,
     createdAt: '2026-12-10T14:20:00.000Z',
   },

@@ -1,6 +1,10 @@
+import { onRequest } from 'firebase-functions/v2/https';
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { z } from 'zod';
-import { runServerVisionAnalysis } from './visionService.js';
+import { runServerVisionAnalysis, VisionUnavailable } from './visionService.js';
 
 const VisionRequestSchema = z.object({
   imageDataUrl: z.string().min(30).max(12_000_000),
@@ -47,10 +51,7 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export async function handleVisionHttp(
-  req: IncomingMessage,
-  res: ServerResponse,
-): Promise<void> {
+export async function handleVisionHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': process.env.ALLOWED_ORIGIN || '*',
@@ -66,22 +67,84 @@ export async function handleVisionHttp(
     return;
   }
 
-  const ip = req.socket.remoteAddress || 'unknown';
-  if (!checkRateLimit(ip)) {
-    sendJson(res, 429, { error: 'Límite de solicitudes de análisis alcanzado. Intenta en 1 minuto.' });
+  const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
+  let uid: string;
+  {
+    if (!token) {
+      sendJson(res, 401, { error: 'Inicia sesión para analizar la imagen.' });
+      return;
+    }
+    try {
+      if (!getApps().length) initializeApp();
+      const decoded = await getAuth().verifyIdToken(token, true);
+      if (
+        !decoded.email_verified ||
+        !['password', 'github.com'].includes(decoded.firebase.sign_in_provider)
+      ) {
+        sendJson(res, 403, { error: 'Se requiere una cuenta verificada.' });
+        return;
+      }
+      uid = decoded.uid;
+      const profile = (await getFirestore().collection('users').doc(uid).get()).data();
+      if (
+        !profile?.active ||
+        profile.uid !== uid ||
+        ![
+          'CIUDADANO',
+          'GENERADOR',
+          'ALIADO',
+          'COMPRADOR',
+          'RECUPERADOR',
+          'GESTOR',
+          'ADMINISTRADOR',
+        ].includes(profile.role)
+      ) {
+        sendJson(res, 403, { error: 'Acceso denegado.' });
+        return;
+      }
+    } catch {
+      sendJson(res, 401, { error: 'La sesión no es válida.' });
+      return;
+    }
+  }
+  if (!checkRateLimit(uid)) {
+    sendJson(res, 429, {
+      error: 'Límite de solicitudes de análisis alcanzado. Intenta en 1 minuto.',
+    });
     return;
   }
 
   try {
-    const rawBody = await readBody(req);
-    const parsed = VisionRequestSchema.parse(JSON.parse(rawBody));
+    const body = 'body' in req ? req.body : JSON.parse(await readBody(req));
+    const parsed = VisionRequestSchema.parse(body);
     const result = await runServerVisionAnalysis(parsed);
-    sendJson(res, 200, result);
+    {
+      const ref = getFirestore().collection('inspections').doc();
+      const createdAt = new Date().toISOString();
+      await ref.create({
+        id: ref.id,
+        ownerUid: uid,
+        mode: parsed.mode,
+        createdAt,
+        provider: 'gemini',
+        consentAccepted: true,
+        originalOutput: result.raw,
+        stagesExecuted: result.stagesExecuted,
+      });
+      sendJson(res, 200, { ...result, id: ref.id, createdAt });
+    }
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Error interno de análisis visual.';
-    sendJson(res, 400, { error: message });
+    if (err instanceof VisionUnavailable) {
+      sendJson(res, 503, { error: err.message });
+      return;
+    }
+    sendJson(res, 400, { error: 'No se pudo procesar la solicitud de análisis.' });
   }
 }
+
+export const vision = onRequest({ timeoutSeconds: 120, secrets: ['GEMINI_API_KEY'] }, (req, res) =>
+  handleVisionHttp(req, res),
+);
 
 // Arranque directo opcional (p. ej. Cloud Run / Node local)
 if (process.env.TRAZAPLASTIC_FUNCTIONS_SERVE === 'true') {
@@ -92,7 +155,7 @@ if (process.env.TRAZAPLASTIC_FUNCTIONS_SERVE === 'true') {
       return;
     }
     sendJson(res, 404, { error: 'Ruta no encontrada.' });
-  }).listen(port, () => {
+  }).listen(port, process.env.HOST ?? '127.0.0.1', () => {
     console.log(`Trazaplastic Functions escuchando en http://localhost:${port}`);
   });
 }

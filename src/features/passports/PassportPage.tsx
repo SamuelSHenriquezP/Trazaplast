@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { motion } from 'motion/react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -23,10 +24,11 @@ import {
   sectorPublicName,
   type PublicPassportView,
 } from '@/domain/passport/publicPassport';
-import { fetchPublicPassportFromFirestore } from '@/services/firebase/firestoreRepository';
+
 import { useMapCamera } from '@/features/map/MapCameraContext';
 import { ZERO_PADDING } from '@/features/map/mapConstants';
 import { formatKg } from '@/lib/format';
+import { pageTransition } from '@/lib/motion';
 import { generateDeliveryReceiptPdf } from '@/lib/pdfReceipt';
 import { buildPublicPassportUrl, generateQrDataUrl } from '@/lib/qrCode';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
@@ -34,7 +36,7 @@ import { useDemoRepository } from '@/services/repository/DemoRepository';
 export function PassportPage() {
   const { publicId } = useParams<{ publicId?: string }>();
   const navigate = useNavigate();
-  const { lots, deliveries, buyerRequests, consolidations } = useDemoRepository();
+  const { lots, deliveries, buyerRequests, consolidations, isFirebaseLive } = useDemoRepository();
   const { applyStage } = useMapCamera();
   const { notify } = useToast();
 
@@ -55,10 +57,7 @@ export function PassportPage() {
     if (publicId) {
       const q = publicId.trim().toLowerCase();
       return (
-        lots.find(
-          (l) =>
-            l.publicToken.toLowerCase() === q || l.code.toLowerCase() === q,
-        ) ?? null
+        lots.find((l) => l.publicToken.toLowerCase() === q || l.code.toLowerCase() === q) ?? null
       );
     }
     return lots[0] ?? null;
@@ -69,8 +68,10 @@ export function PassportPage() {
     return (
       deliveries.find(
         (d) =>
-          d.lotId === activeLot.id ||
-          (activeLot.consolidationId && d.consolidationId === activeLot.consolidationId),
+          d.status !== 'rechazada' &&
+          (!d.reservationId || d.reservationId === activeLot.reservationId) &&
+          (d.lotId === activeLot.id ||
+            (activeLot.consolidationId && d.consolidationId === activeLot.consolidationId)),
       ) ?? null
     );
   }, [activeLot, deliveries]);
@@ -90,18 +91,23 @@ export function PassportPage() {
   }, [activeLot, relatedDelivery, relatedBuyerRequest]);
 
   useEffect(() => {
-    if (!publicId || localPassport) {
-      setRemotePassport(null);
+    setRemotePassport(null);
+    if (!isFirebaseLive || !publicId || localPassport) {
       return;
     }
     let cancelled = false;
-    void fetchPublicPassportFromFirestore(publicId).then((res) => {
-      if (!cancelled) setRemotePassport(res);
-    });
+    void import('@/services/firebase/firestoreRepository')
+      .then((m) => m.fetchPublicPassportFromFirestore(publicId))
+      .then((res) => {
+        if (!cancelled) setRemotePassport(res);
+      })
+      .catch(() => {
+        if (!cancelled) notify({ tone: 'error', title: 'No se pudo consultar el pasaporte' });
+      });
     return () => {
       cancelled = true;
     };
-  }, [publicId, localPassport]);
+  }, [publicId, localPassport, isFirebaseLive, notify]);
 
   const passport = localPassport ?? remotePassport;
 
@@ -127,13 +133,18 @@ export function PassportPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
+    <motion.div {...pageTransition} className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
       <PageHeader
         eyebrow="Trazabilidad pública verificable"
         title="Pasaporte Digital QR"
         description="Consulta pública de un lote mediante código único o escaneo QR. Filtra estrictamente datos personales, ubicaciones privadas y documentos restringidos."
         actions={
-          <ButtonLink to="/lotes" variant="secondary" size="sm" icon={<ArrowRight className="h-4 w-4" />}>
+          <ButtonLink
+            to="/lotes"
+            variant="secondary"
+            size="sm"
+            icon={<ArrowRight className="h-4 w-4" />}
+          >
             Gestionar Lotes
           </ButtonLink>
         }
@@ -196,7 +207,9 @@ export function PassportPage() {
                     <span className="tp-num rounded-md bg-tp-petrol px-2.5 py-1 text-xs font-bold text-tp-bg">
                       {passport.lotCode}
                     </span>
-                    <Badge tone={passport.status === 'aprovechamiento_confirmado' ? 'success' : 'info'}>
+                    <Badge
+                      tone={passport.status === 'aprovechamiento_confirmado' ? 'success' : 'info'}
+                    >
                       {passport.status.replace(/_/g, ' ')}
                     </Badge>
                     {passport.isDemo && <TruthBadge kind="demo" />}
@@ -205,32 +218,35 @@ export function PassportPage() {
                     {passport.verifiedMaterial ?? passport.declaredMaterial} · {passport.color}
                   </h2>
                   <p className="text-xs text-tp-muted">
-                    Sector público: <strong className="text-tp-ink">{sectorPublicName(passport.sectorId)}</strong> ·{' '}
+                    Sector público:{' '}
+                    <strong className="text-tp-ink">{sectorPublicName(passport.sectorId)}</strong> ·{' '}
                     {passport.organizationPublicLabel}
                   </p>
                 </div>
 
-                {relatedDelivery && activeLot && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    icon={<Download className="h-3.5 w-3.5" />}
-                    onClick={async () => {
-                      const cons = activeLot.consolidationId
-                        ? consolidations.find((c) => c.id === activeLot.consolidationId)
-                        : null;
-                      await generateDeliveryReceiptPdf({
-                        delivery: relatedDelivery,
-                        lot: activeLot,
-                        consolidation: cons,
-                        buyerRequest: relatedBuyerRequest,
-                      });
-                      notify({ tone: 'success', title: 'Constancia PDF descargada' });
-                    }}
-                  >
-                    Constancia PDF
-                  </Button>
-                )}
+                {relatedDelivery &&
+                  ['recibida', 'aprovechamiento_confirmado'].includes(relatedDelivery.status) &&
+                  activeLot && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Download className="h-3.5 w-3.5" />}
+                      onClick={async () => {
+                        const cons = activeLot.consolidationId
+                          ? consolidations.find((c) => c.id === activeLot.consolidationId)
+                          : null;
+                        await generateDeliveryReceiptPdf({
+                          delivery: relatedDelivery,
+                          lot: activeLot,
+                          consolidation: cons,
+                          buyerRequest: relatedBuyerRequest,
+                        });
+                        notify({ tone: 'success', title: 'Constancia PDF descargada' });
+                      }}
+                    >
+                      Constancia PDF
+                    </Button>
+                  )}
               </div>
 
               <div className="grid gap-3 rounded-xl border border-tp-line bg-tp-white/95 p-3.5 text-xs sm:grid-cols-3">
@@ -281,7 +297,9 @@ export function PassportPage() {
                           </span>
                           <TruthBadge
                             kind={m.verified ? 'verified' : m.completed ? 'declared' : 'estimated'}
-                            label={m.verified ? 'Verificado' : m.completed ? 'Registrado' : 'Pendiente'}
+                            label={
+                              m.verified ? 'Verificado' : m.completed ? 'Registrado' : 'Pendiente'
+                            }
                           />
                         </div>
                         <p className="mt-0.5 text-tp-muted">{m.summary}</p>
@@ -381,6 +399,6 @@ export function PassportPage() {
           </div>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

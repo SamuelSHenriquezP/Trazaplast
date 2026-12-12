@@ -1,3 +1,4 @@
+import { allocateShares } from '@/domain/economics/allocation';
 import type {
   BuyerRequest,
   DeliveryRecord,
@@ -50,7 +51,7 @@ export function calculateRecovererEconomics(params: {
   costs: RecovererCostEntry[];
   buyerRequests: BuyerRequest[];
 }): RecovererEconomicsSummary {
-  const { lots, opportunities, reservations, deliveries, costs, buyerRequests } = params;
+  const { lots, opportunities, reservations, costs, buyerRequests } = params;
 
   const priceByRequest = new Map(buyerRequests.map((r) => [r.id, r.pricePerKgCop]));
   const defaultPrice = buyerRequests[0]?.pricePerKgCop ?? 1500;
@@ -71,6 +72,8 @@ export function calculateRecovererEconomics(params: {
     }
 
     const unitPrice =
+      reservations.find((r) => r.id === lot.reservationId && r.status !== 'cancelada')
+        ?.pricePerKgCop ??
       lot.pricePerKgCop ??
       (lot.buyerRequestId ? priceByRequest.get(lot.buyerRequestId) : undefined) ??
       defaultPrice;
@@ -78,8 +81,8 @@ export function calculateRecovererEconomics(params: {
     if (lot.status === 'aprovechamiento_confirmado' || lot.status === 'entregado') {
       const effectiveKg = lot.verifiedWeightKg ?? lot.declaredWeightKg;
       confirmedGrossCop += Math.round(effectiveKg * unitPrice);
-    } else if (lot.status === 'reservado' || lot.status === 'consolidado') {
-      agreedGrossCop += Math.round(lot.declaredWeightKg * unitPrice);
+    } else if (lot.status === 'reservado') {
+      agreedGrossCop += Math.round((lot.verifiedWeightKg ?? lot.declaredWeightKg) * unitPrice);
     } else {
       estimatedGrossCop += Math.round(lot.declaredWeightKg * unitPrice);
     }
@@ -88,17 +91,10 @@ export function calculateRecovererEconomics(params: {
   // Sumar oportunidades asignadas o en proceso que aún no generaron lote
   const lotOpIds = new Set(uniqueLots.flatMap((l) => l.sourceOperationIds));
   for (const op of opportunities) {
-    if (
-      (op.status === 'asignada' || op.status === 'en_proceso') &&
-      !lotOpIds.has(op.id)
-    ) {
+    if ((op.status === 'asignada' || op.status === 'en_proceso') && !lotOpIds.has(op.id)) {
       estimatedGrossCop += Math.round(op.estimatedKg * op.pricePerKgCop);
     }
   }
-
-  // Si existen reservas activas sin lote duplicado, mantener coherencia
-  void reservations;
-  void deliveries;
 
   const totalCostsCop = costs.reduce((sum, c) => sum + Math.max(0, c.amountCop), 0);
   const totalGrossBasis = confirmedGrossCop + agreedGrossCop + estimatedGrossCop;
@@ -156,16 +152,7 @@ export function calculateThreePillarsSummary(params: {
   const materialValueCop = Math.round(effectiveKg * unitPrice);
 
   const proportionalShares = consolidation
-    ? consolidation.shares.map((s) => {
-        const shareKg = Math.round(effectiveKg * s.shareRatio * 10) / 10;
-        return {
-          lotCode: s.lotCode,
-          responsibleName: s.responsibleName,
-          kg: shareKg,
-          sharePercent: Math.round(s.shareRatio * 100),
-          grossCop: Math.round(materialValueCop * s.shareRatio),
-        };
-      })
+    ? allocateShares(consolidation.shares, effectiveKg, materialValueCop)
     : [
         {
           lotCode: delivery.lotId ?? delivery.code,

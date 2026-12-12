@@ -9,7 +9,7 @@ const copFormatter = new Intl.NumberFormat('es-CO', {
 });
 
 const kgFormatter = new Intl.NumberFormat('es-CO', {
-  maximumFractionDigits: 1,
+  maximumFractionDigits: 3,
 });
 
 export function formatCop(amount: number): string {

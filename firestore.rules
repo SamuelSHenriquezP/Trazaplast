@@ -1,148 +1,88 @@
 rules_version = '2';
-
-// Reglas de seguridad Firestore — Trazaplastic (SPEC Sección 19).
-// Principio de mínimo privilegio basado en roles; jamás reglas abiertas globales.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
+    function verified() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider in ['password', 'github.com'];
     }
 
-    function userRole() {
-      return isSignedIn()
-        ? (request.auth.token.role != null
-            ? request.auth.token.role
-            : get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role)
-        : null;
+    function isOwner(uid) {
+      return verified() && request.auth.uid == uid;
     }
 
-    function hasRole(roles) {
-      return isSignedIn() && userRole() in roles;
+    function active(roles) {
+      let profile = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return profile.uid == request.auth.uid && profile.active == true && profile.role in roles;
     }
 
-    // Perfil de usuario: dueño puede crear su perfil inicial o actualizar datos sin escalar rol
+    function hasRole(roles) { return verified() && active(roles); }
+    function admin() { return hasRole(['ADMINISTRADOR']); }
+    function participant() {
+      return hasRole(['CIUDADANO','GENERADOR','ALIADO','RECUPERADOR','GESTOR','COMPRADOR','ADMINISTRADOR']);
+    }
+
     match /users/{userId} {
-      allow read: if isSignedIn() && (request.auth.uid == userId || hasRole(['ADMINISTRADOR']));
-      allow create: if isSignedIn() && request.auth.uid == userId
-        && request.resource.data.role in ['CIUDADANO', 'RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR'];
-      allow update: if isSignedIn() && request.auth.uid == userId
-        && !('role' in request.resource.data.diff(resource.data).affectedKeys());
-      allow delete: if false;
+      allow get: if isOwner(userId) || admin();
+      allow list: if admin();
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['uid','email','displayName','role','active','createdAt'])
+        && request.resource.data.uid == userId
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'CIUDADANO'
+        && request.resource.data.active == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 120;
+      allow update: if admin() && request.auth.uid != userId
+        && resource.data.active == true && resource.data.role != 'ADMINISTRADOR'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['orgId','role','organizationName'])
+        && request.resource.data.role in ['GENERADOR','ALIADO','RECUPERADOR','GESTOR','COMPRADOR']
+        && request.resource.data.orgId.matches('^[a-f0-9-]{36}$')
+        && request.resource.data.organizationName is string
+        && request.resource.data.organizationName.size() <= 500;
     }
 
-    // Organizaciones: lectura a autenticados, escritura solo admin
-    match /organizations/{orgId} {
-      allow read: if isSignedIn();
-      allow write: if hasRole(['ADMINISTRADOR']);
-    }
-
-    // Reportes ciudadanos
     match /reports/{reportId} {
-      allow read: if isSignedIn();
-      allow create: if hasRole(['CIUDADANO', 'RECUPERADOR', 'GESTOR', 'ADMINISTRADOR'])
-        && request.resource.data.reportedByUid == request.auth.uid;
-      allow update: if hasRole(['GESTOR', 'ADMINISTRADOR']);
-      allow delete: if hasRole(['ADMINISTRADOR']);
+      allow read: if admin() || (participant() && resource.data.reportedByUid == request.auth.uid);
+      allow create: if participant() && request.resource.data.reportedByUid == request.auth.uid;
+      allow update, delete: if admin();
     }
 
-    // Inspecciones TRAZAPLAST Vision (escritura base solo desde backend Admin SDK; revisión humana por ADMIN)
     match /inspections/{inspectionId} {
-      allow read: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
-      allow create: if false;
-      allow update: if hasRole(['ADMINISTRADOR'])
-        && request.resource.data.originalOutput == resource.data.originalOutput;
-      allow delete: if false;
+      allow read: if admin() || (participant() && resource.data.ownerUid == request.auth.uid);
+      allow update: if admin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['humanReview'])
+        && request.resource.data.humanReview is map;
     }
 
-    // Operaciones de recuperación
-    match /recoveryOperations/{opId} {
-      allow read: if isSignedIn();
-      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
-      allow update: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
-      allow delete: if hasRole(['ADMINISTRADOR']);
+    match /publicPassports/{token} {
+      allow get: if token.matches('^trzp-pub-[a-f0-9]{32}$');
+      allow create, update: if admin()
+        && token == request.resource.data.publicToken
+        && request.resource.data.keys().hasOnly(['publicToken','lotCode','sectorId','zoneCategory',
+          'declaredMaterial','verifiedMaterial','color','declaredWeightKg','verifiedWeightKg','status',
+          'organizationPublicLabel','buyerPublicLabel','receiverPublicLabel','receiverDocsVerified','isDemo',
+          'createdAt','milestones','publicEvents','privacyNotice'])
+        && getAfter(/databases/$(database)/documents/lots/$(getAfter(/databases/$(database)/documents/lotCodes/$(request.resource.data.lotCode)).data.lotId)).data.publicToken == token;
     }
 
-    // Lotes y subcolecciones inmutables de trazabilidad
     match /lots/{lotId} {
-      allow read: if isSignedIn();
-      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
-      allow update: if hasRole(['GESTOR', 'ADMINISTRADOR'])
-        || (hasRole(['RECUPERADOR']) && resource.data.ownerUid == request.auth.uid
-            && !('verifiedWeightKg' in request.resource.data.diff(resource.data).affectedKeys())
-            && !('verifiedMaterial' in request.resource.data.diff(resource.data).affectedKeys()));
-      allow delete: if false;
+      allow read: if admin() || (participant() && resource.data.ownerUid == request.auth.uid);
+      allow create, update: if admin();
     }
 
-    // Costos operativos del recuperador
-    match /recovererCosts/{costId} {
-      allow read, create, delete: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
-      allow update: if false;
+    // Las colecciones anteriores se conservan para consulta y mantenimiento administrativo.
+    match /{collection}/{record} {
+      allow read, create, update: if admin() && collection in [
+        'organizations','recoveryOperations','recovererCosts','lotConsolidations',
+        'buyerRequests','reservations','deliveries'
+      ];
+      allow read, create: if admin() && collection in ['lotCodes','lotEvents','lotEvidence','lotChecks'];
+      allow read: if admin() && collection == 'auditLogs';
     }
 
-    // Pasaportes públicos estrictamente sanitizados (solo lectura por token, sin listar)
-    match /publicPassports/{publicToken} {
-      allow get: if true;
-      allow list: if false;
-      allow write: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
-    }
-
-    match /lotEvents/{eventId} {
-      allow read: if isSignedIn();
-      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
-      allow update, delete: if false;
-    }
-
-    match /lotEvidence/{evidenceId} {
-      allow read: if isSignedIn();
-      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
-      allow update, delete: if false;
-    }
-
-    match /lotChecks/{checkId} {
-      allow read: if isSignedIn();
-      allow create: if hasRole(['GESTOR', 'ADMINISTRADOR']);
-      allow update, delete: if false;
-    }
-
-    // Consolidaciones de lotes
-    match /lotConsolidations/{consId} {
-      allow read: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
-      allow create, update: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
-      allow delete: if false;
-    }
-
-    // Demanda industrial recurrente
-    match /buyerRequests/{reqId} {
-      allow read: if isSignedIn();
-      allow create, update: if hasRole(['COMPRADOR', 'ADMINISTRADOR']);
-      allow delete: if hasRole(['ADMINISTRADOR']);
-    }
-
-    // Reservas atómicas (gestionadas con transacción / backend)
-    match /reservations/{resId} {
-      allow read: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
-      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
-      allow update: if hasRole(['GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
-      allow delete: if false;
-    }
-
-    // Entregas y constancias
-    match /deliveries/{deliveryId} {
-      allow read: if hasRole(['RECUPERADOR', 'GESTOR', 'COMPRADOR', 'ADMINISTRADOR']);
-      allow create: if hasRole(['RECUPERADOR', 'GESTOR', 'ADMINISTRADOR']);
-      allow update: if hasRole(['GESTOR', 'ADMINISTRADOR'])
-        && (request.resource.data.status != 'aprovechamiento_confirmado'
-            || (request.resource.data.utilizationEvidence is list
-                && request.resource.data.utilizationEvidence.size() > 0));
-      allow delete: if false;
-    }
-
-    match /auditLogs/{logId} {
-      allow read: if hasRole(['ADMINISTRADOR']);
-      allow write: if false;
-    }
-
-    // Cualquier otra colección queda denegada por defecto
+    // Las rutas privadas de operaciones y evidencias se sirven mediante Firebase Admin.
     match /{document=**} {
       allow read, write: if false;
     }

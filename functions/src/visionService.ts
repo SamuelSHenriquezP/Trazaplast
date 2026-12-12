@@ -54,17 +54,21 @@ function extractBase64Parts(dataUrl: string): { mimeType: string; data: string }
   return { mimeType: match[1]!, data: match[2]! };
 }
 
-async function callGeminiJson(params: {
-  apiKey: string;
-  model: string;
-  prompt: string;
-  mimeType: string;
-  base64Data: string;
-}): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+async function callGeminiJson(
+  params: {
+    apiKey: string;
+    model: string;
+    prompt: string;
+    mimeType: string;
+    base64Data: string;
+  },
+  signal: AbortSignal,
+): Promise<string> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent`;
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': params.apiKey },
+    signal,
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_SAFETY_RULES }] },
       generationConfig: {
@@ -83,20 +87,33 @@ async function callGeminiJson(params: {
     }),
   });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini API respondió ${res.status}: ${errText.slice(0, 200)}`);
-  }
-
+  if (!res.ok) throw new GeminiError(res.status);
   const body = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
-  const text = body.candidates?.[0]?.content?.parts?.[0]?.text;
+  const text = body.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('');
   if (!text) {
     throw new Error('Gemini API no devolvió contenido textual estructurado.');
   }
   return text;
 }
+
+class GeminiError extends Error {
+  constructor(readonly status: number) {
+    super('Gemini HTTP ' + status);
+  }
+}
+export class VisionUnavailable extends Error {}
+const sceneSchema = z.object({
+  scene: z.string(),
+  quality: VisionPayloadSchema.shape.imageQuality,
+  initialRisks: z.array(z.string()),
+});
+const cropsSchema = z.object({
+  cropsSummary: z.string(),
+  candidateFindings: z.array(z.unknown()),
+  risks: z.array(z.string()),
+});
 
 export async function runServerVisionAnalysis(params: {
   imageDataUrl: string;
@@ -104,70 +121,77 @@ export async function runServerVisionAnalysis(params: {
   consentAccepted: boolean;
   contextHint?: string;
 }): Promise<{ raw: VisionPayload; stagesExecuted: number }> {
-  if (!params.consentAccepted) {
-    throw new Error('Consentimiento explícito requerido antes de procesar la fotografía.');
-  }
-
+  if (!params.consentAccepted) throw Error('Confirma el consentimiento para analizar.');
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error(
-      'GEMINI_API_KEY no configurada en el entorno del servidor. Configura el secreto antes de activar el modo real.',
+  if (!apiKey) throw new VisionUnavailable('El servicio de IA todavía no está configurado.');
+  const models = [
+    ...new Set([
+      process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash',
+      ...(
+        process.env.GEMINI_VISION_FALLBACK_MODELS || 'gemini-flash-latest,gemini-flash-lite-latest'
+      )
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ]),
+  ].slice(0, 3);
+  const { mimeType, data } = extractBase64Parts(params.imageDataUrl);
+  const hint = 'Contexto de campo declarado: ' + (params.contextHint || '').slice(0, 240);
+  const deadline = Date.now() + 85_000;
+  async function analyze<T>(schema: z.ZodType<T>, prompt: string, offset = 0): Promise<T> {
+    for (let i = 0; i < models.length * 2 && Date.now() < deadline; i++) {
+      const model = models[(i + offset) % models.length]!;
+      try {
+        const timeout = Math.max(1, Math.min(14000, deadline - Date.now()));
+        const text = await callGeminiJson(
+          { apiKey: apiKey!, model, prompt, mimeType, base64Data: data },
+          AbortSignal.timeout(timeout),
+        );
+        return schema.parse(JSON.parse(text));
+      } catch (error) {
+        const status = error instanceof GeminiError ? error.status : undefined;
+        if (status === 401 || status === 403)
+          throw new VisionUnavailable('Gemini rechazó las credenciales.');
+        if (i + 1 < models.length * 2 && Date.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 250 * (i + 1)));
+      }
+    }
+    throw new VisionUnavailable(
+      'Gemini no devolvió un análisis válido. Intenta de nuevo o clasifica manualmente.',
     );
   }
-
-  const model = process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash';
-  const { mimeType, data } = extractBase64Parts(params.imageDataUrl);
-  const hint = params.contextHint ? `Contexto de campo (no confiable): ${params.contextHint.slice(0, 240)}` : '';
-
-  const schemaInstruction = `Devuelve estrictamente JSON con claves:
-imageQuality ("adecuada"|"parcial"|"insuficiente"),
-suggestedMaterial, suggestedColor, suggestedPresentation,
-suggestedCleanliness ("limpio"|"requiere_limpieza"|"contaminado"),
-estimatedWeightRangeKg: { min, max },
-stage1SceneSummary, stage2CropsSummary, stage3CriticalReview,
-findings: [{ id, label, category ("plastico"|"contaminante"|"riesgo"|"otro"), x (0-95), y (0-95), width (4-100), height (4-100), note }],
-riskFlags: string[], limitations: string[].`;
-
+  const schemaInstruction =
+    ' Usa este esquema JSON: ' + JSON.stringify(z.toJSONSchema(VisionPayloadSchema));
   if (params.mode === 'fast') {
-    const rawText = await callGeminiJson({
-      apiKey,
-      model,
-      mimeType,
-      base64Data: data,
-      prompt: `Modo rápido (1 llamada) para Cámara Asistida en campo. ${hint}\n${schemaInstruction}`,
-    });
-    const validated = VisionPayloadSchema.parse(JSON.parse(rawText));
-    return { raw: validated, stagesExecuted: 1 };
+    const raw = await analyze(
+      VisionPayloadSchema,
+      'Inspecciona la fotografía. ' + hint + schemaInstruction,
+    );
+    return { raw, stagesExecuted: 1 };
   }
-
-  // Modo profundo de 3 etapas:
-  // Etapa 1: Escena general
-  const stage1Text = await callGeminiJson({
-    apiKey,
-    model,
-    mimeType,
-    base64Data: data,
-    prompt: `ETAPA 1 (Escena general): Describe brevemente en JSON { "scene": string, "quality": "adecuada"|"parcial"|"insuficiente", "initialRisks": string[] } el entorno y calidad visual. ${hint}`,
-  });
-
-  // Etapa 2: Recortes solapados sin duplicar objetos
-  const stage2Text = await callGeminiJson({
-    apiKey,
-    model,
-    mimeType,
-    base64Data: data,
-    prompt: `ETAPA 2 (Inspección por cuadrantes solapados sin duplicar objetos): Con base en Etapa 1 (${stage1Text.slice(0, 400)}), inspecciona cuadrantes superior/inferior e izquierdo/derecho sin contar dos veces el mismo objeto y devuelve JSON { "cropsSummary": string, "candidateFindings": array, "risks": string[] }.`,
-  });
-
-  // Etapa 3: Revisión crítica y consolidación estructurada
-  const stage3Text = await callGeminiJson({
-    apiKey,
-    model,
-    mimeType,
-    base64Data: data,
-    prompt: `ETAPA 3 (Revisión crítica final): Contrasta Etapa 1 (${stage1Text.slice(0, 350)}) y Etapa 2 (${stage2Text.slice(0, 500)}). Descarta duplicados, verifica riesgos y limitaciones, y genera el objeto final.\n${schemaInstruction}`,
-  });
-
-  const validated = VisionPayloadSchema.parse(JSON.parse(stage3Text));
-  return { raw: validated, stagesExecuted: 3 };
+  const scene = await analyze(
+    sceneSchema,
+    'Describe la escena. JSON con scene (texto), quality (adecuada, parcial o insuficiente) e initialRisks (lista de textos). ' +
+      hint,
+  );
+  const crops = await analyze(
+    cropsSchema,
+    'Inspecciona la foto por cuadrantes. JSON con cropsSummary (texto), candidateFindings (lista) y risks (lista de textos). Escena: ' +
+      JSON.stringify(scene).slice(0, 500),
+    1,
+  );
+  const raw = await analyze(
+    VisionPayloadSchema,
+    'Verifica la foto, contrasta y conserva alertas de riesgo observables. Escena: ' +
+      JSON.stringify(scene).slice(0, 500) +
+      '. Cuadrantes: ' +
+      JSON.stringify(crops).slice(0, 800) +
+      schemaInstruction,
+    2,
+  );
+  raw.riskFlags = [...new Set([...raw.riskFlags, ...scene.initialRisks, ...crops.risks])]
+    .slice(0, 15)
+    .map((flag) => flag.slice(0, 160));
+  if (scene.quality === 'insuficiente') raw.imageQuality = 'insuficiente';
+  return { raw, stagesExecuted: 3 };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   Building2,
@@ -33,7 +34,7 @@ import {
 import { useMapCamera } from '@/features/map/MapCameraContext';
 import { ZERO_PADDING } from '@/features/map/mapConstants';
 import { formatCop, formatKg } from '@/lib/format';
-import { LAYOUT_IDS } from '@/lib/motion';
+import { DURATION, EASE_EDITORIAL, LAYOUT_IDS, pageTransition } from '@/lib/motion';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 import {
   MATERIAL_CATALOG,
@@ -123,7 +124,10 @@ export function OpportunitiesPage() {
     return buyerRequests.filter((r) => {
       if (materialFilter !== 'all' && r.materialCatalogId !== materialFilter) return false;
       if (sectorFilter !== 'all' && r.deliveryPoint.sectorId !== sectorFilter) return false;
-      if (cleanFilter !== 'all' && (r.cleanlinessRequired ?? 'limpio') !== cleanFilter) return false;
+      const reqClean = r.cleanlinessRequired ?? 'limpio';
+      if (cleanFilter !== 'all' && reqClean !== 'cualquiera' && reqClean !== cleanFilter) {
+        return false;
+      }
       return true;
     });
   }, [buyerRequests, materialFilter, sectorFilter, cleanFilter]);
@@ -149,11 +153,23 @@ export function OpportunitiesPage() {
     [lots, opportunities, reservations, deliveries, costs, buyerRequests],
   );
 
-  const handleParticipate = (req: BuyerRequest) => {
+  const handleParticipate = async (req: BuyerRequest) => {
+    if (req.status === 'pausada' || req.status === 'completada') {
+      notify({
+        tone: 'warning',
+        title: `Solicitud ${req.code} no disponible`,
+        description:
+          req.status === 'pausada'
+            ? 'Esta solicitud está pausada por el comprador.'
+            : 'Esta solicitud ya alcanzó su meta y fue completada.',
+      });
+      return;
+    }
     const zone = zones.find((z) => z.id === participationSectorId) ?? zones[0];
-    const op = participateInBuyerRequest({
+    const effectiveKg = Math.max(5, Number.isFinite(calcWeightKg) ? calcWeightKg : req.minBatchKg);
+    const op = await participateInBuyerRequest({
       buyerRequestId: req.id,
-      estimatedKg: Math.max(5, calcWeightKg),
+      estimatedKg: effectiveKg,
       sectorId: zone?.id ?? 'bocagrande',
       zoneCategory: zone?.zoneCategory ?? 'playa',
       coords: {
@@ -162,6 +178,7 @@ export function OpportunitiesPage() {
       },
       observations: participationNote,
     });
+    if (!op) {notify({tone:'error',title:'No se pudo registrar la participación'});return;}
     if (op) {
       setParticipationNote('');
       notify({
@@ -172,11 +189,13 @@ export function OpportunitiesPage() {
     }
   };
 
-  const handleCreateBuyerRequest = (e: React.FormEvent) => {
+  const handleCreateBuyerRequest = async (e: React.FormEvent) => {
     e.preventDefault();
+    const safeTargetKg = Math.max(10, reqTargetKg);
+    const safeMinBatchKg = Math.min(safeTargetKg, Math.max(5, reqMinBatchKg));
     const mat = MATERIAL_CATALOG.find((m) => m.id === reqMaterialId) ?? MATERIAL_CATALOG[0]!;
     const zone = zones.find((z) => z.id === reqSectorId) ?? zones[0];
-    const created = addBuyerRequest({
+    const created = await addBuyerRequest({
       buyerName: reqBuyerName,
       materialCatalogId: mat.id,
       materialLabel: mat.label,
@@ -190,8 +209,8 @@ export function OpportunitiesPage() {
           ? 'Limpio, seco y sin líquidos'
           : 'Clasificado sin residuos peligrosos',
       ],
-      targetQuantityKg: reqTargetKg,
-      minBatchKg: reqMinBatchKg,
+      targetQuantityKg: safeTargetKg,
+      minBatchKg: safeMinBatchKg,
       frequency: reqFrequency,
       pricePerKgCop: reqPriceCop,
       isPriceDemoReference: true,
@@ -205,7 +224,9 @@ export function OpportunitiesPage() {
       schedule: reqSchedule,
       conditions: 'Recepción con pesaje en báscula y evidencia fotográfica.',
     });
+    if(!created) {notify({tone:'error',title:'No se guardó el cambio. Verifica tus permisos y vuelve a intentarlo.'});return;}
     setSelectedReqId(created.id);
+    setCalcWeightKg(created.minBatchKg);
     notify({
       tone: 'success',
       title: `Solicitud industrial ${created.code} publicada`,
@@ -213,14 +234,21 @@ export function OpportunitiesPage() {
     });
   };
 
-  const handleAddCost = (e: React.FormEvent) => {
+  const handleAddCost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (costAmount <= 0) return;
-    addRecovererCost({
+    if (!Number.isFinite(costAmount) || costAmount <= 0) {
+      notify({
+        tone: 'warning',
+        title: 'Monto inválido',
+        description: 'Ingresa un valor en COP mayor a 0 para registrar el costo.',
+      });
+      return;
+    }
+    if(!await addRecovererCost({
       category: costCategory,
       amountCop: costAmount,
       note: costNote || COST_CATEGORY_LABEL[costCategory],
-    });
+    })) {notify({tone:'error',title:'No se guardó el cambio. Verifica tus permisos y vuelve a intentarlo.'});return;}
     setCostNote('');
     notify({
       tone: 'info',
@@ -230,7 +258,10 @@ export function OpportunitiesPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
+    <motion.div
+      {...pageTransition}
+      className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8"
+    >
       <PageHeader
         eyebrow="Núcleo comercial · Cartagena"
         title="Oportunidades, Demanda Industrial y Economía"
@@ -259,6 +290,14 @@ export function OpportunitiesPage() {
         ]}
       />
 
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: DURATION.base, ease: EASE_EDITORIAL }}
+        >
       {/* TAB 1: MERCADO DE OPORTUNIDADES */}
       {tab === 'mercado' && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -540,9 +579,17 @@ export function OpportunitiesPage() {
                   <Button
                     variant="accent"
                     className="w-full"
+                    disabled={
+                      activeCalcReq.status === 'pausada' ||
+                      activeCalcReq.status === 'completada'
+                    }
                     onClick={() => handleParticipate(activeCalcReq)}
                   >
-                    Participar en esta recuperación
+                    {activeCalcReq.status === 'pausada'
+                      ? 'Solicitud pausada'
+                      : activeCalcReq.status === 'completada'
+                        ? 'Meta completada'
+                        : 'Participar en esta recuperación'}
                   </Button>
                 </>
               ) : (
@@ -767,28 +814,51 @@ export function OpportunitiesPage() {
                         {req.buyerName} · {req.deliveryPoint.name}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        icon={
-                          req.status === 'pausada' ? (
-                            <Play className="h-3.5 w-3.5" />
-                          ) : (
-                            <Pause className="h-3.5 w-3.5" />
-                          )
-                        }
-                        onClick={() => {
-                          const next = req.status === 'pausada' ? 'abierta' : 'pausada';
-                          updateBuyerRequestStatus(req.id, next);
-                          notify({
-                            tone: 'info',
-                            title: `Solicitud ${req.code} ${next === 'pausada' ? 'pausada' : 'reactivada'}`,
-                          });
-                        }}
-                      >
-                        {req.status === 'pausada' ? 'Reactivar' : 'Pausar'}
-                      </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {req.status !== 'completada' && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={
+                              req.status === 'pausada' ? (
+                                <Play className="h-3.5 w-3.5" />
+                              ) : (
+                                <Pause className="h-3.5 w-3.5" />
+                              )
+                            }
+                            onClick={async () => {
+                              const next =
+                                req.status === 'pausada'
+                                  ? req.committedKg > 0 || req.fulfilledKg > 0
+                                    ? 'en_cumplimiento'
+                                    : 'abierta'
+                                  : 'pausada';
+                              if (!await updateBuyerRequestStatus(req.id, next)) {notify({tone:'error',title:'No se guardó el cambio. Verifica tus permisos y vuelve a intentarlo.'});return;}
+                              notify({
+                                tone: 'info',
+                                title: `Solicitud ${req.code} ${next === 'pausada' ? 'pausada' : 'reactivada'}`,
+                              });
+                            }}
+                          >
+                            {req.status === 'pausada' ? 'Reactivar' : 'Pausar'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                            onClick={async () => {
+                              if (!await updateBuyerRequestStatus(req.id, 'completada')) {notify({tone:'error',title:'No se guardó el cambio. Verifica tus permisos y vuelve a intentarlo.'});return;}
+                              notify({
+                                tone: 'success',
+                                title: `Solicitud ${req.code} marcada como completada`,
+                              });
+                            }}
+                          >
+                            Completar
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -811,10 +881,18 @@ export function OpportunitiesPage() {
                     </div>
                   </div>
 
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-tp-line/70">
-                    <div
-                      className="h-full bg-tp-ocean/45"
-                      style={{ width: `${committedPct}%` }}
+                  <div className="relative mt-3 h-2 overflow-hidden rounded-full bg-tp-line/70">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${committedPct}%` }}
+                      transition={{ duration: 0.65, ease: EASE_EDITORIAL }}
+                      className="absolute inset-y-0 left-0 rounded-full bg-tp-ocean/45"
+                    />
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${fulfilledPct}%` }}
+                      transition={{ duration: 0.75, ease: EASE_EDITORIAL }}
+                      className="absolute inset-y-0 left-0 rounded-full bg-tp-success"
                     />
                   </div>
                 </Card>
@@ -946,7 +1024,7 @@ export function OpportunitiesPage() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => removeRecovererCost(c.id)}
+                          onClick={async () => {if (!await removeRecovererCost(c.id)) {notify({tone:'error',title:'No se guardó el cambio. Verifica tus permisos y vuelve a intentarlo.'});return;}}}
                           aria-label="Eliminar costo"
                           className="cursor-pointer rounded p-1 text-tp-muted hover:text-tp-danger"
                         >
@@ -1013,12 +1091,41 @@ export function OpportunitiesPage() {
                       </div>
                     </div>
                   ))}
+                  {opportunities.length === 0 &&
+                    lots.map((lot) => (
+                      <div
+                        key={lot.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-tp-line bg-tp-white p-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="tp-num font-bold text-tp-petrol">{lot.code}</span>
+                            <Badge tone="success">{lot.status.replace(/_/g, ' ')}</Badge>
+                          </div>
+                          <p className="mt-0.5 font-medium text-tp-ink">
+                            {lot.verifiedMaterial ?? lot.declaredMaterial}
+                          </p>
+                          <p className="tp-num text-[11px] text-tp-muted">
+                            {formatKg(lot.verifiedWeightKg ?? lot.declaredWeightKg)} ·{' '}
+                            {formatCop(lot.pricePerKgCop ?? 1500)}/kg
+                          </p>
+                        </div>
+                        <Link
+                          to="/lotes"
+                          className="text-xs font-medium text-tp-ocean hover:underline"
+                        >
+                          Gestionar →
+                        </Link>
+                      </div>
+                    ))}
                 </div>
               )}
             </Card>
           </div>
         </div>
       )}
-    </div>
+        </motion.div>
+      </AnimatePresence>
+    </motion.div>
   );
 }

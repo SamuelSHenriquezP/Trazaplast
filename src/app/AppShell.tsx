@@ -1,3 +1,4 @@
+import { modules, allowed } from '@/chain/model';
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
@@ -24,36 +25,34 @@ import { AuthModal } from '@/features/auth/AuthModal';
 import { LAYOUT_IDS, SPRING_TACTILE } from '@/lib/motion';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 
+const icons = [
+  LayoutDashboard,
+  Globe2,
+  User,
+  MapPin,
+  Camera,
+  Layers,
+  Store,
+  QrCode,
+  Layers,
+  Globe2,
+  Store,
+  BarChart3,
+];
 const SIDEBAR_GROUPS = [
   {
     label: 'Operación',
-    items: [
-      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { to: '/mapa', label: 'Mapa 3D', icon: Globe2 },
-      { to: '/oportunidades', label: 'Oportunidades', icon: Store },
-      { to: '/reportes', label: 'Reportes', icon: MapPin },
-    ],
-  },
-  {
-    label: 'Trazabilidad',
-    items: [
-      { to: '/lotes', label: 'Mis registros', icon: Layers },
-      { to: '/pasaporte', label: 'Pasaporte QR', icon: QrCode },
-      { to: '/impacto', label: 'Impacto', icon: BarChart3 },
-    ],
+    items: Object.entries(modules)
+      .filter(([key]) => key !== 'pasaporte')
+      .map(([key, [label, roles]], i) => ({
+        label,
+        roles,
+        to: '/' + key,
+        icon: icons[i] || Layers,
+      })),
   },
 ];
-
-const ROUTE_TITLES: Record<string, string> = {
-  '/dashboard': 'Dashboard operativo',
-  '/mapa': 'Centro de Operaciones 3D',
-  '/oportunidades': 'Oportunidades de recuperación',
-  '/reportes': 'Reportes ciudadanos',
-  '/lotes': 'Gestión y consolidación de lotes',
-  '/pasaporte': 'Pasaporte digital QR',
-  '/impacto': 'Impacto ambiental y económico',
-};
-
+const ROUTE_TITLES = Object.fromEntries(SIDEBAR_GROUPS[0]!.items.map((i) => [i.to, i.label]));
 /**
  * Shell Operativo de Trazaplastic.
  * - Escritorio (>= 768px): sidebar fija 240px en Verde petróleo (#14322F) + barra superior compacta (56px).
@@ -61,27 +60,24 @@ const ROUTE_TITLES: Record<string, string> = {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const { currentUser, currentRole, isFirebaseLive, authProfile, authLoading } =
-    useDemoRepository();
+  const { currentUser, currentRole, isFirebaseLive, authProfile } = useDemoRepository();
   const [profileOpen, setProfileOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const isMapCanvas = pathname === '/mapa';
-  const isPublicPassportRoute = pathname.startsWith('/pasaporte');
-  const requiresAuthGate =
-    isFirebaseLive && !authLoading && !authProfile && !isPublicPassportRoute;
+
   const sectionTitle = ROUTE_TITLES[pathname] ?? 'Operaciones · Cartagena';
 
   return (
     <div
       className={`relative z-10 flex min-h-screen flex-col ${
-        isMapCanvas ? 'pointer-events-none' : ''
+        isMapCanvas ? 'pointer-events-none' : 'bg-tp-bg'
       }`}
     >
       {/* Sidebar fija de 240px en escritorio */}
       <aside
         aria-label="Navegación operativa"
-        className="pointer-events-auto fixed inset-y-0 left-0 z-40 hidden w-[var(--size-sidebar)] flex-col justify-between border-r border-white/10 bg-tp-petrol text-tp-bg md:flex"
+        className="pointer-events-auto fixed inset-y-0 left-0 z-40 hidden w-[var(--size-sidebar)] flex-col justify-between overflow-y-auto border-r border-white/10 bg-tp-petrol text-tp-bg md:flex"
       >
         <div>
           <div className="flex h-[var(--size-topbar)] items-center border-b border-white/10 px-5">
@@ -91,48 +87,52 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <nav className="mt-4 flex flex-col gap-5 px-3" aria-label="Módulos principales">
-            {SIDEBAR_GROUPS.map((group) => (
+            {SIDEBAR_GROUPS.filter(
+              (group) => currentRole !== 'CIUDADANO' || group.label === 'Operación',
+            ).map((group) => (
               <div key={group.label}>
                 <p className="mb-1.5 px-3 text-[10px] font-medium tracking-[0.1em] text-tp-bg/45 uppercase">
                   {group.label}
                 </p>
                 <div className="flex flex-col gap-0.5">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        className={({ isActive }) =>
-                          `relative flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
-                            isActive
-                              ? 'text-tp-bg'
-                              : 'text-tp-bg/70 hover:bg-white/6 hover:text-tp-bg'
-                          }`
-                        }
-                      >
-                        {({ isActive }) => (
-                          <>
-                            {isActive && (
-                              <motion.span
-                                layoutId={LAYOUT_IDS.navSidebar}
-                                transition={SPRING_TACTILE}
-                                className="absolute inset-0 rounded-xl bg-white/12"
-                              />
-                            )}
-                            {isActive && (
-                              <span
-                                aria-hidden="true"
-                                className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r-full bg-tp-sage"
-                              />
-                            )}
-                            <Icon className="relative z-10 h-4 w-4 shrink-0" />
-                            <span className="relative z-10 truncate">{item.label}</span>
-                          </>
-                        )}
-                      </NavLink>
-                    );
-                  })}
+                  {group.items
+                    .filter((item) => allowed(item.roles, currentRole))
+                    .map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          className={({ isActive }) =>
+                            `relative flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
+                              isActive
+                                ? 'text-tp-bg'
+                                : 'text-tp-bg/70 hover:bg-white/6 hover:text-tp-bg'
+                            }`
+                          }
+                        >
+                          {({ isActive }) => (
+                            <>
+                              {isActive && (
+                                <motion.span
+                                  layoutId={LAYOUT_IDS.navSidebar}
+                                  transition={SPRING_TACTILE}
+                                  className="absolute inset-0 rounded-xl bg-white/12"
+                                />
+                              )}
+                              {isActive && (
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r-full bg-tp-sage"
+                                />
+                              )}
+                              <Icon className="relative z-10 h-4 w-4 shrink-0" />
+                              <span className="relative z-10 truncate">{item.label}</span>
+                            </>
+                          )}
+                        </NavLink>
+                      );
+                    })}
                 </div>
               </div>
             ))}
@@ -190,8 +190,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
           </button>
           <TruthBadge
-            kind={isFirebaseLive ? 'verified' : 'demo'}
-            label={isFirebaseLive ? 'Firebase en vivo' : 'Entorno local'}
+            kind={authProfile ? 'verified' : 'declared'}
+            label={
+              import.meta.env.MODE === 'demo'
+                ? 'Demo · Datos simulados'
+                : authProfile
+                  ? 'Sesión verificada'
+                  : 'Sin sesión'
+            }
             className="hidden sm:inline-flex"
           />
           {!isFirebaseLive && <RoleSwitcher />}
@@ -206,28 +212,22 @@ export function AppShell({ children }: { children: ReactNode }) {
             : 'pb-[calc(var(--size-bottomnav)+env(safe-area-inset-bottom)+1.5rem)] md:pb-8'
         }`}
       >
-        {requiresAuthGate ? (
-          <div className="pointer-events-auto mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center px-4 text-center">
-            <div className="tp-surface w-full space-y-4 p-6">
-              <p className="tp-eyebrow">Acceso autenticado · Firebase</p>
-              <h2 className="text-lg font-bold text-tp-ink">
-                Inicia sesión para operar en Trazaplastic
-              </h2>
-              <p className="text-xs leading-relaxed text-tp-muted">
-                Tu sesión determina tus permisos por rol en Cloud Firestore y Storage. La portada y los pasaportes QR siguen siendo públicos.
-              </p>
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-tp-petrol px-4 text-sm font-medium text-tp-bg hover:bg-tp-petrol/90"
-              >
-                Ingresar o crear cuenta
-              </button>
-            </div>
-          </div>
-        ) : (
-          children
+        {!isMapCanvas && (
+          <nav className="flex gap-2 overflow-x-auto p-3 md:hidden">
+            {SIDEBAR_GROUPS[0]!.items
+              .filter((i) => allowed(i.roles, currentRole))
+              .map((i) => (
+                <Link
+                  className="shrink-0 rounded-full bg-white px-3 py-2 text-xs text-tp-petrol"
+                  key={i.to}
+                  to={i.to}
+                >
+                  {i.label}
+                </Link>
+              ))}
+          </nav>
         )}
+        {children}
       </main>
 
       {/* Barra inferior fija móvil (5 accesos: Inicio, Mapa, Escanear, Mis registros, Perfil) */}
@@ -253,11 +253,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           </div>
 
-          <MobileNavItem to="/lotes" label="Mis registros" icon={Layers} />
+          {!allowed(modules.lotes?.[1], currentRole) ? (
+            <MobileNavItem to="/" label="Portada" icon={Home} />
+          ) : (
+            <MobileNavItem to="/lotes" label="Lotes" icon={Layers} />
+          )}
 
           <button
             type="button"
-            onClick={() => setProfileOpen(true)}
+            onClick={() => (authProfile ? setProfileOpen(true) : setAuthModalOpen(true))}
             aria-label="Perfil y rol activo"
             className="flex min-h-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl text-tp-muted transition-colors hover:text-tp-petrol"
           >
@@ -268,25 +272,37 @@ export function AppShell({ children }: { children: ReactNode }) {
       </nav>
 
       {/* Modal de Perfil móvil */}
-      <Modal
-        open={profileOpen}
-        onClose={() => setProfileOpen(false)}
-        title="Perfil operativo"
-      >
+      <Modal open={profileOpen} onClose={() => setProfileOpen(false)} title="Perfil operativo">
         <div className="space-y-4">
           <div className="tp-surface-estimated p-4">
             <div className="flex items-center justify-between gap-2">
               <p className="tp-eyebrow">Rol activo</p>
-              <TruthBadge kind="demo" />
+              <TruthBadge kind={isFirebaseLive ? 'verified' : 'demo'} />
             </div>
             <p className="mt-1 text-base font-bold text-tp-ink">{ROLE_LABELS[currentRole]}</p>
             <p className="mt-0.5 text-xs text-tp-muted">{currentUser.badgeText}</p>
           </div>
 
-          <div>
-            <p className="mb-1.5 text-xs font-medium text-tp-muted">Cambiar rol de demostración</p>
-            <RoleSwitcher className="w-full" />
-          </div>
+          {authProfile && (
+            <button
+              type="button"
+              className="text-sm font-medium text-tp-ocean"
+              onClick={() => {
+                setProfileOpen(false);
+                setAuthModalOpen(true);
+              }}
+            >
+              Cuenta y cierre de sesión
+            </button>
+          )}
+          {!isFirebaseLive && (
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-tp-muted">
+                Cambiar rol de demostración
+              </p>
+              <RoleSwitcher className="w-full" />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2 pt-2">
             <ButtonLink
@@ -328,10 +344,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </Modal>
-      <AuthModal
-        open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-      />
+      <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
     </div>
   );
 }

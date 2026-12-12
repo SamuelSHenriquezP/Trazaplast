@@ -167,20 +167,23 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
 
       // Mar con degradado exacto de ReLoop_Cartagena_3D.html
       const grad = ctx.createLinearGradient(0, 0, W, H);
-      grad.addColorStop(0, '#103845');
-      grad.addColorStop(0.55, '#0c2c3d');
-      grad.addColorStop(1, '#071b2d');
+      grad.addColorStop(0, '#1d6c84');
+      grad.addColorStop(0.55, MAP_COLORS.sea);
+      grad.addColorStop(1, MAP_COLORS.seaDeep);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, W, H);
 
-      // Tierra con halo ligero sin blur pesado
+      // Tierra con doble halo de plataforma costera caribeña (sin blur pesado)
       for (const [outer, holes] of data.land) {
         ctx.beginPath();
         ring(outer);
         for (const hole of holes) ring(hole);
         ctx.lineJoin = 'round';
-        ctx.strokeStyle = 'rgba(101, 211, 202, 0.1)';
-        ctx.lineWidth = 7;
+        ctx.strokeStyle = 'rgba(55, 159, 178, 0.45)';
+        ctx.lineWidth = 22;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(220, 247, 245, 0.5)';
+        ctx.lineWidth = 3;
         ctx.stroke();
         ctx.fillStyle = MAP_COLORS.land;
         ctx.fill('evenodd');
@@ -193,6 +196,11 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       for (const [kind, poly] of data.parks) {
         ctx.beginPath();
         ring(poly);
+        if (kind) {
+          ctx.strokeStyle = MAP_COLORS.beachWet;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+        }
         ctx.fillStyle = kind ? MAP_COLORS.beach : MAP_COLORS.park;
         ctx.fill();
       }
@@ -242,6 +250,18 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
           if (px !== undefined && py !== undefined) pts.push(project(px, py));
         }
         const lift = b.h * S * sinP * 1.2;
+        if (lift > 1.2) {
+          ctx.beginPath();
+          for (let j = 0; j < pts.length; j++) {
+            const pt = pts[j];
+            if (!pt) continue;
+            if (j === 0) ctx.moveTo(pt[0] + 2.2, pt[1] + 2.2);
+            else ctx.lineTo(pt[0] + 2.2, pt[1] + 2.2);
+          }
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(7, 27, 36, 0.34)';
+          ctx.fill();
+        }
         if (lift > 0.65) {
           const walls: Array<{ a: [number, number]; c: [number, number]; depth: number }> = [];
           for (let j = 0; j < pts.length; j++) {
@@ -257,11 +277,11 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
             ctx.fillStyle =
               b.h > 55
                 ? shade > 0.73
-                  ? '#567c88'
-                  : '#315461'
+                  ? '#c9d6d6'
+                  : '#93a6a8'
                 : shade > 0.73
-                  ? '#466269'
-                  : '#354d55';
+                  ? '#b8a48f'
+                  : '#8c7a69';
             ctx.beginPath();
             ctx.moveTo(a[0], a[1]);
             ctx.lineTo(c[0], c[1]);
@@ -285,8 +305,10 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
             : b.h > 45
               ? MAP_COLORS.buildingTall
               : b.h > 18
-                ? MAP_COLORS.buildingMid
-                : MAP_COLORS.buildingLight;
+                ? MAP_COLORS.buildingLight
+                : b.h > 9
+                  ? MAP_COLORS.buildingLow
+                  : MAP_COLORS.buildingColonial;
         ctx.fill();
         if (b.h > 38) {
           ctx.strokeStyle = '#d0e5df80';
@@ -832,11 +854,11 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
                   aria-pressed={isSelected}
                   onClick={() => onSelectMarker(marker)}
                   style={{ left: `${left}px`, top: `${top}px`, zIndex: isSelected ? 20 : 10 }}
-                  className="pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full cursor-pointer flex-col items-center gap-1 transition-transform hover:scale-105"
+                  className="tp-map-pin pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full cursor-pointer flex-col items-center gap-1 select-none"
                 >
                   {showLabel && (
                     <span
-                      className="block rounded-[7px] px-2 py-1 text-left text-[10px] leading-tight font-medium whitespace-nowrap"
+                      className="tp-map-pin-pill pointer-events-none block rounded-[7px] px-2 py-1 text-left text-[10px] leading-tight font-medium whitespace-nowrap"
                       style={{
                         backgroundColor: 'rgba(16, 36, 46, 0.92)',
                         color: '#dcebea',
@@ -852,7 +874,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
                       </span>
                     </span>
                   )}
-                  <span className="relative grid h-6 w-6 place-items-center">
+                  <span className="pointer-events-none relative grid h-6 w-6 place-items-center">
                     {isActiveOpportunity(marker) && (
                       <span
                         className="tp-pulse-ring"

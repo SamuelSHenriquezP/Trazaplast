@@ -10,10 +10,16 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "extract:map": "node scripts/extract-reloop-data.mjs"
+    "extract:map": "node scripts/extract-reloop-data.mjs",
+    "api": "npm --prefix functions run build && node --env-file=.env.local server/api.mjs",
+    "demo": "vite --mode demo --port 5174 --strictPort",
+    "api:demo": "npm --prefix functions run build && node server/api.mjs --demo",
+    "seed:demo": "node server/seed.mjs"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "firebase": "^13.5.0",
+    "firebase-admin": "^13.10.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.90.0",
     "maplibre-gl": "^6.22.0",

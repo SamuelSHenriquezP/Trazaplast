@@ -57,6 +57,8 @@ interface OfflineGeoDataBundle {
 const EMPTY: GeoJsonData = { type: 'FeatureCollection', features: [] };
 const MIN_ZOOM = 11.2;
 const MAX_ZOOM = 18.8;
+/** Cursor de mira de alto contraste para pickMode (visible tanto sobre mar oscuro como sobre playas claras). */
+const PICK_MODE_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%23ffffff' stroke-width='2.4'/%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%2314322F' stroke-width='1'/%3E%3Cline x1='14' y1='2' x2='14' y2='8' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cline x1='14' y1='20' x2='14' y2='26' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cline x1='2' y1='14' x2='8' y2='14' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cline x1='20' y1='14' x2='26' y2='14' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='14' r='2.5' fill='%23E58A56' stroke='%23ffffff' stroke-width='1'/%3E%3C/svg%3E") 14 14, crosshair`;
 /** Easing cúbico editorial (frenado orgánico estilo Apple Maps / Mapbox). */
 const EASE_OUT_CUBIC = (t: number) => 1 - Math.pow(1 - t, 3);
 
@@ -140,12 +142,20 @@ const ZONE_COLOR_EXPR = [
 function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification {
   return {
     version: 8,
-    name: 'Trazaplastic Cartagena 3D · diurno costero offline',
+    name: 'Trazaplastic Cartagena 3D · costero realista offline',
+    sky: {
+      'sky-color': '#1b556e',
+      'sky-horizon-blend': 0.58,
+      'horizon-color': '#8ec4cf',
+      'horizon-fog-blend': 0.72,
+      'fog-color': '#2e6f84',
+      'fog-ground-blend': 0.42,
+    },
     light: {
       anchor: 'map',
-      color: '#e5f3f3',
-      intensity: 0.55,
-      position: [1.35, 200, 38],
+      color: '#fff8ec',
+      intensity: 0.72,
+      position: [1.3, 210, 32],
     },
     sources: {
       land: { type: 'geojson', data: bundle.land },
@@ -165,15 +175,38 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         type: 'background',
         paint: { 'background-color': MAP_COLORS.seaDeep },
       },
-      // Halo ligero de costa sin line-blur costoso (idéntico a ReLoop_Cartagena_3D.html)
+      // Batimetría caribeña realista en 3 capas: plataforma turquesa, aguas someras y espuma de oleaje
       {
-        id: 'land-coast-halo',
+        id: 'land-reef-outer',
         type: 'line',
         source: 'land',
         paint: {
-          'line-color': '#65d3ca',
-          'line-opacity': 0.12,
-          'line-width': 6,
+          'line-color': MAP_COLORS.reefOuter,
+          'line-opacity': 0.46,
+          'line-blur': 12,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 24, 16, 52],
+        },
+      },
+      {
+        id: 'land-reef-mid',
+        type: 'line',
+        source: 'land',
+        paint: {
+          'line-color': MAP_COLORS.reefMid,
+          'line-opacity': 0.5,
+          'line-blur': 5,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 10, 16, 24],
+        },
+      },
+      {
+        id: 'land-coast-foam',
+        type: 'line',
+        source: 'land',
+        paint: {
+          'line-color': MAP_COLORS.coastFoam,
+          'line-opacity': 0.56,
+          'line-blur': 1,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 2, 16, 4.4],
         },
       },
       {
@@ -185,13 +218,64 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
           'fill-outline-color': MAP_COLORS.landOutline,
         },
       },
+      // Playas de Cartagena con arena húmeda, arena dorada seca y borde de espuma
+      {
+        id: 'beaches-wet-sand',
+        type: 'line',
+        source: 'parks',
+        filter: ['==', ['get', 'kind'], 1],
+        paint: {
+          'line-color': MAP_COLORS.beachWet,
+          'line-opacity': 0.72,
+          'line-blur': 2,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 16.5, 11],
+        },
+      },
+      {
+        id: 'beaches-dry-sand',
+        type: 'fill',
+        source: 'parks',
+        filter: ['==', ['get', 'kind'], 1],
+        paint: {
+          'fill-color': MAP_COLORS.beach,
+          'fill-outline-color': MAP_COLORS.beachEdge,
+          'fill-opacity': 0.98,
+        },
+      },
+      {
+        id: 'beaches-surf-foam',
+        type: 'line',
+        source: 'parks',
+        filter: ['==', ['get', 'kind'], 1],
+        paint: {
+          'line-color': '#eefaf8',
+          'line-opacity': 0.55,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.2, 16.5, 2.8],
+          'line-dasharray': [3.5, 2.2],
+        },
+      },
+      // Parques tropicales y vegetación costera
       {
         id: 'parks-fill',
         type: 'fill',
         source: 'parks',
+        filter: ['==', ['get', 'kind'], 0],
         paint: {
-          'fill-color': ['case', ['==', ['get', 'kind'], 1], MAP_COLORS.beach, MAP_COLORS.park],
-          'fill-opacity': 1,
+          'fill-color': MAP_COLORS.park,
+          'fill-outline-color': MAP_COLORS.parkOutline,
+          'fill-opacity': 0.96,
+        },
+      },
+      // Lagunas internas, bahía y canales con orilla turquesa
+      {
+        id: 'water-shore',
+        type: 'line',
+        source: 'water',
+        paint: {
+          'line-color': MAP_COLORS.reefMid,
+          'line-opacity': 0.48,
+          'line-blur': 2,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 16.5, 8],
         },
       },
       {
@@ -200,7 +284,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         source: 'water',
         paint: {
           'fill-color': MAP_COLORS.sea,
-          'fill-outline-color': MAP_COLORS.landOutline,
+          'fill-outline-color': '#62bac5',
         },
       },
       {
@@ -223,16 +307,28 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
           'line-dasharray': [4, 2.5],
         },
       },
-      // Red vial optimizada en 3 jerarquías sin doble casing pesado (colores ReLoop)
+      // Red vial con perfilado sutil para profundidad urbana realista
       {
         id: 'roads-local',
         type: 'line',
         source: 'roads',
         filter: ['==', ['get', 'tier'], 0],
         minzoom: 13.5,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': MAP_COLORS.roadLocal,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 13.5, 0.8, 17, 3.2],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 13.5, 0.9, 17, 3.4],
+        },
+      },
+      {
+        id: 'roads-secondary-casing',
+        type: 'line',
+        source: 'roads',
+        filter: ['==', ['get', 'tier'], 1],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': MAP_COLORS.roadDarkCasing,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12.5, 2.2, 16.5, 6.2],
         },
       },
       {
@@ -240,9 +336,21 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         type: 'line',
         source: 'roads',
         filter: ['==', ['get', 'tier'], 1],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': MAP_COLORS.roadCasing,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12.5, 1.2, 16.5, 4.6],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12.5, 1.3, 16.5, 4.6],
+        },
+      },
+      {
+        id: 'roads-primary-casing',
+        type: 'line',
+        source: 'roads',
+        filter: ['==', ['get', 'tier'], 2],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': MAP_COLORS.roadDarkCasing,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12.5, 3.2, 16.5, 9.0],
         },
       },
       {
@@ -250,12 +358,26 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         type: 'line',
         source: 'roads',
         filter: ['==', ['get', 'tier'], 2],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': MAP_COLORS.roadFill,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12.5, 2.0, 16.5, 6.8],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12.5, 2.1, 16.5, 6.8],
         },
       },
-      // 3.303 edificaciones OSM con exactamente la escala de tonos de ReLoop_Cartagena_3D.html
+      // Oclusión ambiental y sombra proyectada en suelo bajo las 3.303 edificaciones OSM
+      {
+        id: 'buildings-ao-shadow',
+        type: 'fill',
+        source: 'buildings',
+        minzoom: 12.6,
+        paint: {
+          'fill-color': MAP_COLORS.buildingShadow,
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 12.6, 0.22, 15.5, 0.44],
+          'fill-translate': [3.2, 3.2],
+          'fill-translate-anchor': 'map',
+        },
+      },
+      // 3.303 edificaciones OSM: tonos coloniales cálidos en baja altura hasta torres blancas costeras en Bocagrande
       {
         id: 'buildings-3d',
         type: 'fill-extrusion',
@@ -264,18 +386,22 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
           'fill-extrusion-height': ['get', 'height'],
           'fill-extrusion-base': 0,
           'fill-extrusion-vertical-gradient': true,
-          'fill-extrusion-opacity': 0.96,
+          'fill-extrusion-opacity': 0.97,
           'fill-extrusion-color': [
             'interpolate',
             ['linear'],
             ['get', 'height'],
             3,
-            MAP_COLORS.buildingLight,
+            MAP_COLORS.buildingColonial,
+            9,
+            MAP_COLORS.buildingLow,
             18,
+            MAP_COLORS.buildingLight,
+            34,
             MAP_COLORS.buildingMid,
-            38,
+            58,
             MAP_COLORS.buildingTall,
-            90,
+            95,
             MAP_COLORS.buildingDark,
           ],
         },
@@ -301,6 +427,23 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
           'line-width': 1.6,
           'line-dasharray': [2, 2],
           'line-opacity': 0.5,
+        },
+      },
+      // Halo suave bajo la ruta activa para contraste sobre edificaciones 3D
+      {
+        id: 'route-glow',
+        type: 'line',
+        source: 'route',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': [
+            'case',
+            ['==', ['get', 'kind'], 'real'],
+            MARKER_COLORS.recovery,
+            MARKER_COLORS.buyer,
+          ],
+          'line-width': 7.5,
+          'line-opacity': 0.22,
         },
       },
       // Ruta seleccionada: trazado progresivo
@@ -506,7 +649,11 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
             minZoom: MIN_ZOOM,
             maxZoom: MAX_ZOOM,
             maxPitch: 68,
-            pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+            pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+            canvasContextAttributes: {
+              antialias: true,
+              powerPreference: 'high-performance',
+            },
             fadeDuration: 0,
             attributionControl: false,
           });
@@ -583,10 +730,10 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
           });
 
           map.on('mouseenter', 'points-core', () => {
-            if (map && !pickModeRef.current) map.getCanvas().style.cursor = 'pointer';
+            if (map) map.getCanvas().style.cursor = pickModeRef.current ? PICK_MODE_CURSOR : 'pointer';
           });
           map.on('mouseleave', 'points-core', () => {
-            if (map && !pickModeRef.current) map.getCanvas().style.cursor = '';
+            if (map) map.getCanvas().style.cursor = pickModeRef.current ? PICK_MODE_CURSOR : '';
           });
 
           map.on('click', (e) => {
@@ -642,7 +789,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
     useEffect(() => {
       const map = mapRef.current;
       if (!map || !mapReady) return;
-      map.getCanvas().style.cursor = pickMode ? 'crosshair' : '';
+      map.getCanvas().style.cursor = pickMode ? PICK_MODE_CURSOR : '';
     }, [pickMode, mapReady]);
 
     // Filtro territorial, visibilidad de polígonos y etiquetas (ocultas en la portada)
@@ -890,22 +1037,24 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
         btn.type = 'button';
         btn.setAttribute('aria-label', `${item.title} — ${statusMeta.label}`);
         btn.setAttribute('aria-pressed', String(isSelected));
+        // Jamás aplicar transform/scale al nodo raíz de MapLibreMarker (choca con el translate de MapLibre y provoca temblor)
         btn.className =
-          'flex cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0 whitespace-nowrap transition-transform hover:scale-105';
+          'tp-map-pin group flex cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0 whitespace-nowrap select-none';
         btn.style.zIndex = isSelected ? '20' : '10';
 
         if (pinLabelsVisible) {
           const pill = document.createElement('span');
-          pill.className = 'block rounded-[7px] px-2 py-1 text-left text-[10px] leading-tight font-medium';
-          pill.style.backgroundColor = 'rgba(16, 36, 46, 0.92)';
-          pill.style.color = '#dcebea';
-          pill.style.border = `1px ${visual.dashed ? 'dashed' : 'solid'} ${isSelected ? visual.fill : `${visual.fill}99`}`;
+          pill.className =
+            'tp-map-pin-pill pointer-events-none block rounded-[8px] px-2.5 py-1 text-left text-[10px] leading-tight font-medium';
+          pill.style.backgroundColor = 'rgba(12, 30, 39, 0.94)';
+          pill.style.color = '#e3f1f0';
+          pill.style.border = `1px ${visual.dashed ? 'dashed' : 'solid'} ${isSelected ? visual.fill : `${visual.fill}b0`}`;
           pill.style.boxShadow = isSelected
-            ? `0 0 0 1px ${visual.fill}, 0 4px 14px rgba(6, 23, 32, 0.55)`
-            : '0 3px 12px rgba(6, 23, 32, 0.5)';
+            ? `inset 0 1px 0 rgba(255,255,255,0.16), 0 0 0 1px ${visual.fill}, 0 6px 18px rgba(5, 19, 27, 0.62)`
+            : 'inset 0 1px 0 rgba(255,255,255,0.12), 0 4px 14px rgba(5, 19, 27, 0.52)';
 
           const titleSpan = document.createElement('span');
-          titleSpan.className = 'block font-medium text-[#dcebea]';
+          titleSpan.className = 'block font-medium text-[#e3f1f0]';
           titleSpan.textContent = item.shortLabel;
 
           const subSpan = document.createElement('span');
@@ -919,7 +1068,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
         }
 
         const orbWrap = document.createElement('span');
-        orbWrap.className = 'relative grid h-6 w-6 place-items-center';
+        orbWrap.className = 'pointer-events-none relative grid h-6 w-6 place-items-center';
 
         if (activeOpp && pinLabelsVisible) {
           const ring = document.createElement('span');
@@ -930,7 +1079,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
 
         const orb = document.createElement('span');
         orb.className =
-          'relative grid h-6 w-6 place-items-center rounded-full text-[12px] font-bold leading-none';
+          'tp-map-pin-orb relative grid h-6 w-6 place-items-center rounded-full text-[12px] font-bold leading-none';
         orb.style.backgroundColor = visual.fill;
         orb.style.color = '#10242e';
         orb.style.border = `2px ${visual.dashed ? 'dashed' : 'solid'} #e1eeee`;

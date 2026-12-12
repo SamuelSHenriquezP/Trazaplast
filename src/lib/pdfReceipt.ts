@@ -1,10 +1,6 @@
+import { allocateShares } from '@/domain/economics/allocation';
 import { jsPDF } from 'jspdf';
-import type {
-  BuyerRequest,
-  DeliveryRecord,
-  LotConsolidation,
-  MaterialLot,
-} from '@/types/domain';
+import type { BuyerRequest, DeliveryRecord, LotConsolidation, MaterialLot } from '@/types/domain';
 import { formatCop, formatKg } from './format';
 import { buildPublicPassportUrl, generateQrDataUrl } from './qrCode';
 import { sectorPublicName } from '@/domain/passport/publicPassport';
@@ -20,11 +16,12 @@ export async function generateDeliveryReceiptPdf(params: {
   lot?: MaterialLot | null;
   consolidation?: LotConsolidation | null;
   buyerRequest?: BuyerRequest | null;
+  fallbackPublicToken?: string;
 }): Promise<void> {
-  const { delivery, lot, consolidation, buyerRequest } = params;
+  const { delivery, lot, consolidation, buyerRequest, fallbackPublicToken } = params;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
-  const publicToken = lot?.publicToken ?? delivery.code;
+  const publicToken = lot?.publicToken ?? fallbackPublicToken ?? delivery.code;
   const passportUrl = buildPublicPassportUrl(publicToken);
   const qrDataUrl = await generateQrDataUrl(passportUrl);
 
@@ -43,7 +40,11 @@ export async function generateDeliveryReceiptPdf(params: {
 
   doc.setFontSize(8.5);
   doc.setTextColor(213, 232, 181);
-  doc.text(`Código de constancia: ${delivery.code}   ·   Fecha: ${new Date(delivery.date).toLocaleString('es-CO')}`, 16, 29);
+  doc.text(
+    `Código de constancia: ${delivery.code}   ·   Fecha: ${new Date(delivery.date).toLocaleString('es-CO')}`,
+    16,
+    29,
+  );
 
   // Bloque Arena (#E8E5DB) de aviso legal honesto
   doc.setFillColor(232, 229, 219);
@@ -83,12 +84,25 @@ export async function generateDeliveryReceiptPdf(params: {
   doc.setFontSize(9.5);
   doc.setTextColor(23, 43, 41);
   const rows: Array<[string, string]> = [
-    ['Lote / Consolidado:', consolidation ? `${consolidation.code} (${consolidation.lotIds.length} lotes)` : lot?.code ?? delivery.lotId ?? '—'],
-    ['Material:', lot?.verifiedMaterial ?? lot?.declaredMaterial ?? buyerRequest?.materialLabel ?? 'PET'],
+    [
+      'Lote / Consolidado:',
+      consolidation
+        ? `${consolidation.code} (${consolidation.lotIds.length} lotes)`
+        : (lot?.code ?? delivery.lotId ?? '—'),
+    ],
+    [
+      'Material:',
+      lot?.verifiedMaterial ?? lot?.declaredMaterial ?? buyerRequest?.materialLabel ?? 'PET',
+    ],
     ['Sector de origen:', lot ? sectorPublicName(lot.sectorId) : 'Cartagena de Indias'],
     ['Responsable entrega:', delivery.deliveryResponsible],
     ['Receptor / Gestor:', `${delivery.receiverName} (${delivery.receiverOrganization})`],
-    ['Documentación gestor:', delivery.receiverDocsVerified ? 'Documentación revisada' : 'Gestor registrado (revisión pendiente)'],
+    [
+      'Documentación gestor:',
+      delivery.receiverDocsVerified
+        ? 'Documentación revisada'
+        : 'Gestor registrado (revisión pendiente)',
+    ],
     ['Peso despachado:', formatKg(delivery.dispatchedKg)],
     ['Peso recibido (báscula):', formatKg(delivery.receivedKg)],
     ['Estado del material:', delivery.materialState],
@@ -133,18 +147,24 @@ export async function generateDeliveryReceiptPdf(params: {
     doc.text('Bruto est.', 168, y);
     y += 6;
     doc.setFont('helvetica', 'normal');
-    for (const share of consolidation.shares) {
-      const shareKg = Math.round(delivery.receivedKg * share.shareRatio * 10) / 10;
-      const shareCop = Math.round(totalGross * share.shareRatio);
+    for (const share of allocateShares(consolidation.shares, delivery.receivedKg, totalGross)) {
+      if (y > 267) {
+        doc.addPage();
+        y = 20;
+      }
       doc.text(share.lotCode, 19, y);
       doc.text(share.responsibleName.slice(0, 28), 55, y);
-      doc.text(`${Math.round(share.shareRatio * 100)} %`, 115, y);
-      doc.text(formatKg(shareKg), 143, y);
-      doc.text(formatCop(shareCop), 168, y);
+      doc.text(`${share.sharePercent} %`, 115, y);
+      doc.text(formatKg(share.kg), 143, y);
+      doc.text(formatCop(share.grossCop), 168, y);
       y += 5.5;
     }
   }
 
+  if (y > 245) {
+    doc.addPage();
+    y = 18;
+  }
   y += 6;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
@@ -152,11 +172,22 @@ export async function generateDeliveryReceiptPdf(params: {
   y += 6;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.text(`Evidencias adjuntas: ${delivery.evidence.length} archivo(s) de recepción · ${delivery.utilizationEvidence?.length ?? 0} de aprovechamiento.`, 16, y);
+  doc.text(
+    `Evidencias adjuntas: ${delivery.evidence.length} archivo(s) de recepción · ${delivery.utilizationEvidence?.length ?? 0} de aprovechamiento.`,
+    16,
+    y,
+  );
   y += 5.5;
   if (delivery.observations) {
     const lines = doc.splitTextToSize(`Observaciones: ${delivery.observations}`, 176) as string[];
-    doc.text(lines, 16, y);
+    for (const line of lines) {
+      if (y > 270) {
+        doc.addPage();
+        y = 18;
+      }
+      doc.text(line, 16, y);
+      y += 5;
+    }
   }
 
   // Pie
@@ -165,7 +196,7 @@ export async function generateDeliveryReceiptPdf(params: {
   doc.setFontSize(7.5);
   doc.setTextColor(100, 115, 111);
   doc.text(`URL pública de verificación: ${passportUrl}`, 16, 284);
-  doc.text('Generado por Trazaplastic · Economía circular trazable', 132, 284);
+  doc.text('Generado por Trazaplastic · Economía circular trazable', 16, 289);
 
   doc.save(`Constancia-${delivery.code}.pdf`);
 }

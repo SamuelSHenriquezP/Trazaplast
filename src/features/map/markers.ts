@@ -10,6 +10,12 @@ import type {
 import { MAP_STATUS_META } from './mapConstants';
 
 export interface MarkerLayers {
+  fuente: boolean;
+  jornada: boolean;
+  organizacion: boolean;
+  eca: boolean;
+  lote: boolean;
+  requisito: boolean;
   reports: boolean;
   opportunities: boolean;
   buyers: boolean;
@@ -17,6 +23,12 @@ export interface MarkerLayers {
 }
 
 export const DEFAULT_LAYERS: MarkerLayers = {
+  fuente: true,
+  jornada: true,
+  organizacion: true,
+  eca: true,
+  lote: true,
+  requisito: true,
   reports: true,
   opportunities: true,
   buyers: true,

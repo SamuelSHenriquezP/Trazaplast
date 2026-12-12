@@ -18,24 +18,35 @@ import { prefersReducedMotion } from '@/lib/motion';
 
 export { prefersReducedMotion };
 
-/** Paleta cartográfica exacta de ReLoop_Cartagena_3D.html (océano profundo, tierra pizarra, edificios gris-plata). */
+/** Paleta cartográfica costera realista de Cartagena (Mar Caribe turquesa, playas de arena dorada, Centro Histórico cálido y torres costeras). */
 export const MAP_COLORS = {
-  sea: '#103b4c',
-  seaDeep: '#0c2c3d',
-  beach: '#82745b',
-  land: '#263f43',
-  landOutline: '#4b8a88',
-  park: '#365a4d',
-  roadFill: '#80908a',
-  roadCasing: '#627375',
-  roadLocal: '#496162',
-  buildingLight: '#778989',
-  buildingMid: '#80989b',
-  buildingTall: '#9cb5b6',
-  buildingDark: '#c0d0cc',
+  sea: '#19627a',
+  seaDeep: '#0e3f54',
+  reefOuter: '#1c7288',
+  reefMid: '#379fb2',
+  coastShelf: '#379fb2',
+  coastFoam: '#dcf7f5',
+  beach: '#e3cea6',
+  beachWet: '#bda074',
+  beachEdge: '#cbb387',
+  land: '#2c4649',
+  landOutline: '#5d9896',
+  park: '#3d7455',
+  parkOutline: '#2a563e',
+  roadFill: '#95a7a1',
+  roadCasing: '#667a7b',
+  roadDarkCasing: '#203537',
+  roadLocal: '#4c6567',
+  buildingShadow: '#091f28',
+  buildingColonial: '#c9a98e',
+  buildingLow: '#d2c2ae',
+  buildingLight: '#d5dbd5',
+  buildingMid: '#d9e3e1',
+  buildingTall: '#e4eeed',
+  buildingDark: '#f0f7f7',
   buildingOutline: '#354d55',
-  labelInk: '#dcebea',
-  labelWater: '#a5c5cb',
+  labelInk: '#eef7f6',
+  labelWater: '#b4dde6',
 } as const;
 
 /** Marcadores con alto contraste sobre la cartografía ReLoop (#0c2c3d / #263f43). */
@@ -47,7 +58,11 @@ export const MARKER_COLORS = {
   pending: '#E8E5DB', // Arena — pendiente de validación
 } as const;
 
-export function markerSymbol(item: Pick<MapMarkerItem, 'entityKind' | 'status'>): string {
+export function markerSymbol(
+  item: Pick<MapMarkerItem, 'entityKind' | 'status'> &
+    Partial<Pick<MapMarkerItem, 'sectorId' | 'subtitle'>>,
+): string {
+  if (item.sectorId === 'chain') return '•';
   if (item.entityKind === 'buyer') return '◆';
   if (
     item.status === 'entregado' ||
@@ -59,7 +74,11 @@ export function markerSymbol(item: Pick<MapMarkerItem, 'entityKind' | 'status'>)
   return '!';
 }
 
-export function markerShortStatus(item: Pick<MapMarkerItem, 'entityKind' | 'status'>): string {
+export function markerShortStatus(
+  item: Pick<MapMarkerItem, 'entityKind' | 'status'> &
+    Partial<Pick<MapMarkerItem, 'sectorId' | 'subtitle'>>,
+): string {
+  if (item.sectorId === 'chain') return item.subtitle?.split(' · ').at(-1) || 'Registrado';
   if (item.entityKind === 'buyer') return 'Comprador';
   switch (item.status) {
     case 'aprovechamiento_confirmado':
@@ -116,8 +135,7 @@ export function isActiveOpportunity(item: Pick<MapMarkerItem, 'entityKind' | 'st
  */
 export function isRealRoute(item: Pick<MapMarkerItem, 'status' | 'isDemo'>): boolean {
   return (
-    !item.isDemo &&
-    (item.status === 'entregado' || item.status === 'aprovechamiento_confirmado')
+    !item.isDemo && (item.status === 'entregado' || item.status === 'aprovechamiento_confirmado')
   );
 }
 

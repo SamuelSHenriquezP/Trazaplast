@@ -2,15 +2,11 @@ import { ChevronDown, ShieldCheck } from 'lucide-react';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 import type { UserRole } from '@/types/domain';
 
-const ROLE_ORDER: UserRole[] = [
-  'RECUPERADOR',
-  'COMPRADOR',
-  'GESTOR',
-  'CIUDADANO',
-  'ADMINISTRADOR',
-];
+const ROLE_ORDER: UserRole[] = ['RECUPERADOR', 'COMPRADOR', 'GESTOR', 'CIUDADANO', 'ADMINISTRADOR'];
 
 export const ROLE_LABELS: Record<UserRole, string> = {
+  GENERADOR: 'Generador',
+  ALIADO: 'Aliado',
   CIUDADANO: 'Ciudadano',
   RECUPERADOR: 'Recuperador',
   GESTOR: 'Gestor',

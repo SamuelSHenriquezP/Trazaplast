@@ -1,3 +1,4 @@
+import { applyDeterministicVisionRules } from '@/domain/vision/visionSchema';
 import {
   collection,
   deleteDoc,
@@ -9,13 +10,11 @@ import {
   runTransaction,
   setDoc,
   updateDoc,
-  writeBatch,
+  where,
+  type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
-import {
-  buildPublicPassport,
-  type PublicPassportView,
-} from '@/domain/passport/publicPassport';
+import { buildPublicPassport, type PublicPassportView } from '@/domain/passport/publicPassport';
 import type {
   BuyerRequest,
   CitizenReport,
@@ -49,6 +48,7 @@ function stripUndefined<T>(obj: T): T {
  * Suscribe en tiempo real a todas las colecciones operativas de Cloud Firestore.
  */
 export function subscribeFirestoreCollections(
+  profile: { uid: string; role: string },
   onUpdate: (patch: Partial<FirestoreLiveData>) => void,
   onError?: (err: Error) => void,
 ): Unsubscribe {
@@ -58,16 +58,36 @@ export function subscribeFirestoreCollections(
 
   const subs: Unsubscribe[] = [];
 
-  const watch = <T,>(
-    colName: string,
-    orderField: string,
-    key: keyof FirestoreLiveData,
-  ) => {
-    const q = query(collection(db, colName), orderBy(orderField, 'desc'));
+  const watch = <T>(colName: string, orderField: string, key: keyof FirestoreLiveData) => {
+    const ownReports = key === 'reports' && profile.role !== 'ADMINISTRADOR';
+    const owned = ['inspections','lots'].includes(key) && profile.role !== 'ADMINISTRADOR';
+    const q = query(
+      collection(db, colName),
+      ownReports
+        ? where('reportedByUid', '==', profile.uid)
+        : owned
+          ? where('ownerUid', '==', profile.uid)
+          : orderBy(orderField, 'desc'),
+    );
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as T);
+        const items = snap.docs.map((d) => {
+          const data = d.data();
+          if (key === 'inspections' && data.originalOutput) {
+            const inspection = applyDeterministicVisionRules({
+              raw: data.originalOutput,
+              id: d.id,
+              mode: data.mode,
+              provider: 'gemini',
+              createdAt: data.createdAt,
+              consentAccepted: true,
+            });
+            return { ...inspection, humanReview: data.humanReview } as T;
+          }
+          return { ...data, id: d.id } as T;
+        });
+
         onUpdate({ [key]: items } as Partial<FirestoreLiveData>);
       },
       (err) => onError?.(err),
@@ -75,14 +95,18 @@ export function subscribeFirestoreCollections(
     subs.push(unsub);
   };
 
-  watch<BuyerRequest>('buyerRequests', 'createdAt', 'buyerRequests');
   watch<CitizenReport>('reports', 'reportedAt', 'reports');
-  watch<RecoveryOperation>('recoveryOperations', 'createdAt', 'opportunities');
+  watch<VisionInspection>('inspections', 'createdAt', 'inspections');
+  if (['CIUDADANO', 'GENERADOR', 'ALIADO'].includes(profile.role))
+    return () => subs.forEach((stop) => stop());
   watch<MaterialLot>('lots', 'createdAt', 'lots');
+  if (profile.role !== 'ADMINISTRADOR') return () => subs.forEach((stop) => stop());
+  watch<BuyerRequest>('buyerRequests', 'createdAt', 'buyerRequests');
+  watch<RecoveryOperation>('recoveryOperations', 'createdAt', 'opportunities');
+
   watch<LotConsolidation>('lotConsolidations', 'createdAt', 'consolidations');
   watch<Reservation>('reservations', 'createdAt', 'reservations');
   watch<DeliveryRecord>('deliveries', 'createdAt', 'deliveries');
-  watch<VisionInspection>('inspections', 'createdAt', 'inspections');
   watch<RecovererCostEntry>('recovererCosts', 'createdAt', 'costs');
 
   return () => {
@@ -109,23 +133,6 @@ export async function removeDocument(colName: string, id: string): Promise<void>
 }
 
 /**
- * Publica o actualiza el pasaporte público estrictamente sanitizado en /publicPassports/{publicToken}.
- */
-export async function syncPublicPassportDoc(params: {
-  lot: MaterialLot;
-  delivery?: DeliveryRecord | null;
-  buyerRequest?: BuyerRequest | null;
-}): Promise<void> {
-  const services = getFirebaseServices();
-  if (!services) return;
-  const view = buildPublicPassport(params);
-  await setDoc(
-    doc(services.db, 'publicPassports', view.publicToken),
-    stripUndefined(view),
-  );
-}
-
-/**
  * Lee un pasaporte público directamente desde /publicPassports/{publicToken}
  * (funciona sin sesión iniciada al escanear un código QR).
  */
@@ -139,132 +146,90 @@ export async function fetchPublicPassportFromFirestore(
   return snap.data() as PublicPassportView;
 }
 
-/**
- * Transacción atómica real en Cloud Firestore para impedir dobles reservas concurrentes.
- */
-export async function reserveAtomicInFirestore(params: {
-  reservation: Reservation;
-  buyerRequestId: string;
-  lotId?: string;
-  consolidationId?: string;
-  affectedLotIds: string[];
-}): Promise<{ ok: boolean; error?: string }> {
-  const services = getFirebaseServices();
-  if (!services) return { ok: true };
-  const { db } = services;
-
-  try {
-    await runTransaction(db, async (tx) => {
-      const reqRef = doc(db, 'buyerRequests', params.buyerRequestId);
-      const reqSnap = await tx.get(reqRef);
-      if (!reqSnap.exists()) {
-        throw new Error('Solicitud industrial no encontrada en Firestore.');
-      }
-
-      if (params.lotId) {
-        const lotRef = doc(db, 'lots', params.lotId);
-        const lotSnap = await tx.get(lotRef);
-        if (!lotSnap.exists()) throw new Error('Lote no encontrado en Firestore.');
-        const status = (lotSnap.data() as MaterialLot).status;
-        if (
-          status === 'reservado' ||
-          status === 'entregado' ||
-          status === 'aprovechamiento_confirmado'
-        ) {
-          throw new Error('Doble reserva bloqueada: este lote ya fue reservado o entregado.');
-        }
-        tx.update(lotRef, {
-          status: 'reservado',
-          buyerRequestId: params.buyerRequestId,
-          reservationId: params.reservation.id,
-        });
-      }
-
-      if (params.consolidationId) {
-        const consRef = doc(db, 'lotConsolidations', params.consolidationId);
-        const consSnap = await tx.get(consRef);
-        if (!consSnap.exists()) throw new Error('Consolidado no encontrado en Firestore.');
-        const status = (consSnap.data() as LotConsolidation).status;
-        if (
-          status === 'reservada' ||
-          status === 'entregada' ||
-          status === 'aprovechamiento_confirmado'
-        ) {
-          throw new Error('Doble reserva bloqueada: este consolidado ya fue reservado.');
-        }
-        tx.update(consRef, {
-          status: 'reservada',
-          reservationId: params.reservation.id,
-        });
-        for (const lid of params.affectedLotIds) {
-          tx.update(doc(db, 'lots', lid), {
-            status: 'reservado',
-            reservationId: params.reservation.id,
-          });
-        }
-      }
-
-      const prevCommitted = Number((reqSnap.data() as BuyerRequest).committedKg ?? 0);
-      tx.update(reqRef, {
-        committedKg: prevCommitted + params.reservation.reservedKg,
-        status: 'en_cumplimiento',
-      });
-      tx.set(doc(db, 'reservations', params.reservation.id), stripUndefined(params.reservation));
-    });
-
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'Error en transacción atómica de reserva.',
-    };
-  }
+// Compara también los campos anidados sin depender del orden de las claves de Firestore.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((k) => [k, v[k]]),
+        )
+      : v,
+  );
 }
 
-/**
- * Escritura atómica en lote al confirmar recepción de entrega en Firestore.
- */
-export async function commitDeliveryReceptionBatch(params: {
-  delivery: DeliveryRecord;
-  updatedBuyerRequest?: BuyerRequest;
-  updatedConsolidation?: LotConsolidation;
-  updatedLots: MaterialLot[];
-}): Promise<void> {
-  const services = getFirebaseServices();
-  if (!services) return;
-  const batch = writeBatch(services.db);
+const collections = {
+  reports: 'reports',
+  buyerRequests: 'buyerRequests',
+  opportunities: 'recoveryOperations',
+  lots: 'lots',
+  consolidations: 'lotConsolidations',
+  deliveries: 'deliveries',
+  reservations: 'reservations',
+  costs: 'recovererCosts',
+} as const;
 
-  batch.set(
-    doc(services.db, 'deliveries', params.delivery.id),
-    stripUndefined(params.delivery),
-    { merge: true },
-  );
-
-  if (params.updatedBuyerRequest) {
-    batch.set(
-      doc(services.db, 'buyerRequests', params.updatedBuyerRequest.id),
-      stripUndefined(params.updatedBuyerRequest),
-      { merge: true },
+// Los comandos se calculan sobre una instantánea. Si otro cliente la cambió,
+// se descarta el comando completo en lugar de aplicar cifras obsoletas.
+export async function persistWorkflow(
+  before: FirestoreLiveData,
+  after: FirestoreLiveData,
+  db: Firestore | undefined = getFirebaseServices()?.db,
+) {
+  if (!db) throw new Error('Firebase no disponible');
+  const changes: { collection: string; prior?: { id: string }; next: { id: string } }[] = [];
+  for (const key of Object.keys(collections) as (keyof typeof collections)[]) {
+    const prior = new Map<string, { id: string }>(before[key].map((row) => [row.id, row]));
+    for (const next of after[key]) {
+      if (next !== prior.get(next.id)) {
+        changes.push({ collection: collections[key], prior: prior.get(next.id), next });
+      }
+    }
+  }
+  if (!changes.length) return;
+  await runTransaction(db, async (tx) => {
+    const refs = changes.map((c) => doc(db, c.collection, c.next.id));
+    const snapshots = await Promise.all(
+      refs.map((ref, i) =>
+        changes[i]?.collection === 'reports' && !changes[i]?.prior ? null : tx.get(ref),
+      ),
     );
-  }
-
-  if (params.updatedConsolidation) {
-    batch.set(
-      doc(services.db, 'lotConsolidations', params.updatedConsolidation.id),
-      stripUndefined(params.updatedConsolidation),
-      { merge: true },
-    );
-  }
-
-  for (const lot of params.updatedLots) {
-    batch.set(doc(services.db, 'lots', lot.id), stripUndefined(lot), { merge: true });
-    const pub = buildPublicPassport({
-      lot,
-      delivery: params.delivery,
-      buyerRequest: params.updatedBuyerRequest ?? null,
-    });
-    batch.set(doc(services.db, 'publicPassports', pub.publicToken), stripUndefined(pub));
-  }
-
-  await batch.commit();
+    // Dos clientes pueden calcular el mismo correlativo antes de recibir la actualización.
+    const newLots = changes
+      .filter((c) => c.collection === 'lots' && !c.prior)
+      .map((c) => c.next as MaterialLot);
+    const codes = await Promise.all(newLots.map((l) => tx.get(doc(db, 'lotCodes', l.code))));
+    if (codes.some((c) => c.exists()))
+      throw new Error('Código ya utilizado. Actualiza e intenta de nuevo.');
+    for (const [index, code] of codes.entries()) tx.set(code.ref, { lotId: newLots[index]!.id });
+    for (const [i, change] of changes.entries()) {
+      const snapshot = snapshots[i];
+      if (!snapshot) continue;
+      if (
+        snapshot.exists() !== Boolean(change.prior) ||
+        (snapshot.exists() &&
+          canonical({ ...snapshot.data(), id: snapshot.id }) !== canonical(change.prior))
+      ) {
+        throw new Error('Los datos cambiaron. Revisa la operación y vuelve a intentar.');
+      }
+    }
+    for (const [i, change] of changes.entries()) {
+      // Reemplazo completo tras comparar la versión, para borrar referencias canceladas.
+      tx.set(refs[i]!, stripUndefined(change.next));
+      if (change.collection !== 'lots') continue;
+      const lot = change.next as MaterialLot;
+      const delivery = after.deliveries.find(
+        (d) =>
+          d.status !== 'rechazada' &&
+          (lot.reservationId
+            ? d.reservationId === lot.reservationId
+            : d.lotId === lot.id ||
+              (lot.consolidationId && d.consolidationId === lot.consolidationId)),
+      );
+      const buyerRequest = after.buyerRequests.find((r) => r.id === lot.buyerRequestId);
+      const view = buildPublicPassport({ lot, delivery, buyerRequest });
+      tx.set(doc(db, 'publicPassports', view.publicToken), stripUndefined(view));
+    }
+  });
 }

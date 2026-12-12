@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const UserRoleSchema = z.enum([
+  'GENERADOR',
+  'ALIADO',
   'CIUDADANO',
   'RECUPERADOR',
   'GESTOR',
@@ -22,19 +24,10 @@ export const MapPointStatusSchema = z.enum([
 ]);
 export type MapPointStatus = z.infer<typeof MapPointStatusSchema>;
 
-export const RequestFrequencySchema = z.enum([
-  'unica',
-  'semanal',
-  'quincenal',
-  'mensual',
-]);
+export const RequestFrequencySchema = z.enum(['unica', 'semanal', 'quincenal', 'mensual']);
 export type RequestFrequency = z.infer<typeof RequestFrequencySchema>;
 
-export const CleanlinessStateSchema = z.enum([
-  'limpio',
-  'requiere_limpieza',
-  'contaminado',
-]);
+export const CleanlinessStateSchema = z.enum(['limpio', 'requiere_limpieza', 'contaminado']);
 export type CleanlinessState = z.infer<typeof CleanlinessStateSchema>;
 
 export interface MaterialCatalogItem {
@@ -93,7 +86,7 @@ export interface DemoUser {
   organizationId?: string;
   organizationName: string;
   badgeText: string;
-  isDemo: true;
+  isDemo: boolean;
 }
 
 export interface TerritorialZone {
@@ -121,6 +114,8 @@ export interface DeliveryPoint {
 }
 
 export interface BuyerRequest {
+  lastDeliveryId?: string;
+  lastReservationId?: string;
   id: string;
   code: string;
   buyerOrganizationId: string;
@@ -145,6 +140,8 @@ export interface BuyerRequest {
 }
 
 export interface CitizenReport {
+  reportedByUid?: string;
+  recoveryOperationId?: string;
   id: string;
   code: string;
   title: string;
@@ -175,6 +172,7 @@ export interface CitizenReport {
 }
 
 export interface RecoveryOperation {
+  committedKg?: number;
   id: string;
   code: string;
   title: string;
@@ -188,12 +186,7 @@ export interface RecoveryOperation {
   estimatedKg: number;
   pricePerKgCop: number;
   status:
-    | 'disponible'
-    | 'asignada'
-    | 'en_proceso'
-    | 'completada'
-    | 'cancelada'
-    | 'requiere_revision';
+    'disponible' | 'asignada' | 'en_proceso' | 'completada' | 'cancelada' | 'requiere_revision';
   assignedRecovererName?: string;
   beforePhotoUrl?: string;
   afterPhotoUrl?: string;
@@ -242,6 +235,8 @@ export interface LotEvent {
 }
 
 export interface MaterialLot {
+  ownerUid?: string;
+  committedKg?: number;
   id: string;
   code: string;
   publicToken: string;
@@ -301,6 +296,7 @@ export interface LotConsolidation {
 }
 
 export interface Reservation {
+  previousCommitmentKg?: number;
   id: string;
   code: string;
   buyerRequestId: string;
@@ -314,6 +310,7 @@ export interface Reservation {
 }
 
 export interface DeliveryRecord {
+  reservationId?: string;
   id: string;
   code: string;
   buyerRequestId: string;
@@ -342,6 +339,7 @@ export interface DeliveryRecord {
 }
 
 export interface RecovererCostEntry {
+  ownerUid?: string;
   id: string;
   lotId?: string;
   operationId?: string;

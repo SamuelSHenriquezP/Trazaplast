@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   BadgeCheck,
@@ -33,7 +34,7 @@ import { sectorPublicName } from '@/domain/passport/publicPassport';
 import { useMapCamera } from '@/features/map/MapCameraContext';
 import { ZERO_PADDING } from '@/features/map/mapConstants';
 import { formatCop, formatKg } from '@/lib/format';
-import { LAYOUT_IDS } from '@/lib/motion';
+import { DURATION, EASE_EDITORIAL, LAYOUT_IDS, pageTransition } from '@/lib/motion';
 import { generateDeliveryReceiptPdf } from '@/lib/pdfReceipt';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 import { MATERIAL_CATALOG, type CleanlinessState } from '@/types/domain';
@@ -69,7 +70,7 @@ export function LotsAndCompatibilityPage() {
     verifyLotByManager,
     createConsolidation,
     reserveAtomic,
-    scheduleDelivery,
+    isDemoMode,
     confirmDeliveryReception,
     requestDeliveryCorrection,
     rejectDelivery,
@@ -99,12 +100,15 @@ export function LotsAndCompatibilityPage() {
 
   // Gestor: verificación de lote
   const [verifyLotId, setVerifyLotId] = useState<string>(lots[0]?.id ?? '');
-  const [verifyWeightKg, setVerifyWeightKg] = useState<number>(40);
-  const [verifyClean, setVerifyClean] = useState<CleanlinessState>('limpio');
+  const [verifyWeightKg, setVerifyWeightKg] = useState<number>(lots[0]?.declaredWeightKg ?? 40);
+  const [verifyClean, setVerifyClean] = useState<CleanlinessState>(
+    lots[0]?.verifiedCleanliness ?? lots[0]?.cleanliness ?? 'limpio',
+  );
   const [verifyNote, setVerifyNote] = useState<string>('');
+  const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
 
   // Gestor: recepción, corrección/rechazo y aprovechamiento
-  const [receiverDocsVerified, setReceiverDocsVerified] = useState<boolean>(true);
+  const [receiverDocsVerified, setReceiverDocsVerified] = useState<boolean>(isDemoMode);
   const [receivedKgMap, setReceivedKgMap] = useState<Record<string, number>>({});
   const [reasonMap, setReasonMap] = useState<Record<string, string>>({});
   const [utilEvidenceMap, setUtilEvidenceMap] = useState<
@@ -128,6 +132,46 @@ export function LotsAndCompatibilityPage() {
     });
   }, [applyStage]);
 
+  // Reconciliar selecciones cuando las colecciones se actualizan (p. ej. modo Firebase o nuevas creaciones)
+  useEffect(() => {
+    if (buyerRequests.length > 0) {
+      if (!buyerRequests.some((r) => r.id === consReqId)) setConsReqId(buyerRequests[0]!.id);
+      if (!buyerRequests.some((r) => r.id === compatReqId)) setCompatReqId(buyerRequests[0]!.id);
+    }
+  }, [buyerRequests, consReqId, compatReqId]);
+
+  useEffect(() => {
+    if (lots.length > 0) {
+      if (!lots.some((l) => l.id === compatLotId)) setCompatLotId(lots[0]!.id);
+      if (!lots.some((l) => l.id === verifyLotId)) {
+        const first = lots[0]!;
+        setVerifyLotId(first.id);
+        setVerifyWeightKg(first.verifiedWeightKg ?? first.declaredWeightKg);
+        setVerifyClean(first.verifiedCleanliness ?? first.cleanliness ?? 'limpio');
+      }
+    }
+  }, [lots, compatLotId, verifyLotId]);
+
+  useEffect(() => {
+    if (consolidations.length > 0 && !consolidations.some((c) => c.id === compatConsId)) {
+      setCompatConsId(consolidations[0]!.id);
+    }
+  }, [consolidations, compatConsId]);
+
+  const availableLotsForCons = useMemo(
+    () => lots.filter((l) => l.status === 'disponible'),
+    [lots],
+  );
+
+  // Limpiar lotes seleccionados que ya no estén disponibles
+  useEffect(() => {
+    const availIds = new Set(availableLotsForCons.map((l) => l.id));
+    setConsSelectedLotIds((prev) => {
+      const next = prev.filter((id) => availIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [availableLotsForCons]);
+
   const activeCompatReq =
     buyerRequests.find((r) => r.id === compatReqId) ?? buyerRequests[0] ?? null;
   const activeCompatLot = lots.find((l) => l.id === compatLotId) ?? lots[0] ?? null;
@@ -144,16 +188,11 @@ export function LotsAndCompatibilityPage() {
     return evaluateConsolidationCompatibility(activeCompatCons, lots, activeCompatReq);
   }, [activeCompatCons, lots, activeCompatReq]);
 
-  const availableLotsForCons = useMemo(
-    () => lots.filter((l) => l.status === 'disponible'),
-    [lots],
-  );
-
-  const handleCreateLot = (e: React.FormEvent) => {
+  const handleCreateLot = async (e: React.FormEvent) => {
     e.preventDefault();
     const mat = MATERIAL_CATALOG.find((m) => m.id === newMatId) ?? MATERIAL_CATALOG[0]!;
     const zone = zones.find((z) => z.id === newSectorId) ?? zones[0];
-    const created = createLot({
+    const created = await createLot({
       sectorId: zone?.id ?? 'bocagrande',
       zoneCategory: zone?.zoneCategory ?? 'playa',
       coords: {
@@ -165,10 +204,13 @@ export function LotsAndCompatibilityPage() {
       color: newColor,
       cleanliness: newClean,
       declaredWeightKg: newWeightKg,
-      evidenceFileName: `evidencia-lote-${Date.now()}.jpg`,
+      evidenceFileName: isDemoMode ? `evidencia-lote-${Date.now()}.jpg` : undefined,
     });
+    if (!created) return failed();
     setCompatLotId(created.id);
     setVerifyLotId(created.id);
+    setVerifyWeightKg(created.declaredWeightKg);
+    setVerifyClean(created.cleanliness ?? 'limpio');
     notify({
       tone: 'success',
       title: `Lote ${created.code} registrado`,
@@ -176,8 +218,9 @@ export function LotsAndCompatibilityPage() {
     });
   };
 
-  const handleCreateConsolidation = () => {
-    if (!consReqId || consSelectedLotIds.length < 2) {
+  const handleCreateConsolidation = async () => {
+    const effectiveReqId = consReqId || buyerRequests[0]?.id || '';
+    if (!effectiveReqId || consSelectedLotIds.length < 2) {
       notify({
         tone: 'warning',
         title: 'Selecciona al menos 2 lotes disponibles',
@@ -185,118 +228,97 @@ export function LotsAndCompatibilityPage() {
       });
       return;
     }
-    const created = createConsolidation({
-      buyerRequestId: consReqId,
+    const created = await createConsolidation({
+      buyerRequestId: effectiveReqId,
       lotIds: consSelectedLotIds,
     });
     if (created) {
       setConsSelectedLotIds([]);
       setCompatTargetType('consolidation');
       setCompatConsId(created.id);
-      setCompatReqId(consReqId);
+      setCompatReqId(effectiveReqId);
       notify({
         tone: 'success',
         title: `Consolidado ${created.code} creado`,
         description: `${created.lotIds.length} lotes agrupados (${formatKg(created.totalDeclaredKg)} totales).`,
       });
+    } else {
+      notify({
+        tone: 'warning',
+        title: 'No se pudo crear el consolidado',
+        description: 'Verifica que al menos 2 lotes seleccionados sigan en estado disponible.',
+      });
     }
   };
 
-  const handleReserveAndSchedule = () => {
+  const failed = () => {
+    notify({tone:'error', title:'No se guardó la operación', description:'Revisa tus permisos, los pesos y el estado actual de los lotes e inténtalo de nuevo.'});
+  };
+
+  const handleReserveAndSchedule = async () => {
     if (!activeCompatReq) return;
-    if (compatTargetType === 'lot' && activeCompatLot) {
-      const res = reserveAtomic({
-        buyerRequestId: activeCompatReq.id,
-        lotId: activeCompatLot.id,
-      });
-      if (!res.ok) {
-        notify({ tone: 'error', title: 'Reserva bloqueada', description: res.error });
-        return;
-      }
-      const del = scheduleDelivery({
-        buyerRequestId: activeCompatReq.id,
-        lotId: activeCompatLot.id,
-        receiverName: 'Carlos Mendoza',
-        receiverOrganization: 'EcoGestor Cartagena S.A.S.',
-        receiverDocsVerified,
-        dispatchedKg: activeCompatLot.verifiedWeightKg ?? activeCompatLot.declaredWeightKg,
-        materialState: activeCompatLot.verifiedCleanliness ?? activeCompatLot.cleanliness ?? 'limpio',
-        observations: `Entrega solicitada desde Compatibilidad Inteligente (${res.reservation?.code}).`,
-        evidence: {
-          kind: 'entrega',
-          label: 'Acta de despacho inicial',
-          fileName: `despacho-${activeCompatLot.code}.jpg`,
-          uploadedBy: currentUser.displayName,
-        },
-      });
-      notify({
-        tone: 'success',
-        title: `Reserva ${res.reservation?.code} y entrega ${del?.code} creadas`,
-        description: 'El gestor ambiental ya puede confirmar recepción en el Panel del Gestor.',
-      });
-      setTab('gestor');
+    const lot = compatTargetType === 'lot' ? activeCompatLot : null;
+    const cons = compatTargetType === 'consolidation' ? activeCompatCons : null;
+    if (!lot && !cons) return;
+    const members = lot ? [lot] : lots.filter(l => cons?.lotIds.includes(l.id));
+    const states = members.map(l=>l.verifiedCleanliness ?? l.cleanliness);
+    const materialState: CleanlinessState = states.includes('contaminado') ? 'contaminado' :
+      states.includes('requiere_limpieza') ? 'requiere_limpieza' : 'limpio';
+    const res = await reserveAtomic({
+      buyerRequestId:activeCompatReq.id, lotId:lot?.id, consolidationId:cons?.id,
+    }, {
+      receiverName: isDemoMode ? 'Carlos Mendoza' : activeCompatReq.deliveryPoint.name,
+      receiverOrganization: isDemoMode ? 'EcoGestor Cartagena S.A.S.' : activeCompatReq.buyerName,
+      receiverDocsVerified, materialState,
+      dispatchedKg:members.reduce((sum,l)=>sum+(l.verifiedWeightKg ?? l.declaredWeightKg),0),
+      observations:'Despacho de ' + (lot?.code ?? cons?.code),
+      evidence: isDemoMode ? {
+        kind:'entrega', label:'Despacho de demostración', fileName:'despacho-' + (lot?.code ?? cons?.code) + '.jpg',
+        uploadedBy:currentUser.displayName,
+      } : undefined,
+    });
+    if (!res.ok || !res.delivery) {
+      notify({tone:'error',title:'Reserva bloqueada',description:res.error});
       return;
     }
-
-    if (compatTargetType === 'consolidation' && activeCompatCons) {
-      const res = reserveAtomic({
-        buyerRequestId: activeCompatReq.id,
-        consolidationId: activeCompatCons.id,
-      });
-      if (!res.ok) {
-        notify({ tone: 'error', title: 'Reserva bloqueada', description: res.error });
-        return;
-      }
-      const del = scheduleDelivery({
-        buyerRequestId: activeCompatReq.id,
-        consolidationId: activeCompatCons.id,
-        receiverName: 'Carlos Mendoza',
-        receiverOrganization: 'EcoGestor Cartagena S.A.S.',
-        receiverDocsVerified,
-        dispatchedKg:
-          activeCompatCons.totalVerifiedKg > 0
-            ? activeCompatCons.totalVerifiedKg
-            : activeCompatCons.totalDeclaredKg,
-        materialState: 'limpio',
-        observations: `Entrega consolidada (${activeCompatCons.code} · ${activeCompatCons.lotIds.length} lotes).`,
-        evidence: {
-          kind: 'entrega',
-          label: 'Despacho consolidado',
-          fileName: `despacho-${activeCompatCons.code}.jpg`,
-          uploadedBy: currentUser.displayName,
-        },
-      });
-      notify({
-        tone: 'success',
-        title: `Consolidado reservado (${res.reservation?.code})`,
-        description: `Entrega ${del?.code} lista en el Panel del Gestor.`,
-      });
-      setTab('gestor');
-    }
+    notify({tone:'success',title:'Reserva ' + res.reservation?.code + ' y entrega ' + res.delivery.code + ' creadas',
+      description:'El gestor ambiental ya puede confirmar la recepción.'});
+    setTab('gestor');
   };
 
-  const handleVerifyLot = (e: React.FormEvent) => {
+  const handleVerifyLot = async (e: React.FormEvent) => {
     e.preventDefault();
-    const target = lots.find((l) => l.id === verifyLotId);
-    if (!target) return;
-    verifyLotByManager({
+    const target = lots.find((l) => l.id === verifyLotId) ?? lots[0];
+    if (!target) {
+      notify({
+        tone: 'warning',
+        title: 'No hay lotes registrados',
+        description: 'Registra primero un lote para poder verificarlo en báscula.',
+      });
+      return;
+    }
+    const safeWeight = Number.isFinite(verifyWeightKg) && verifyWeightKg > 0 ? verifyWeightKg : target.declaredWeightKg;
+    if (!await verifyLotByManager({
       lotId: target.id,
       verifiedMaterial: target.declaredMaterial,
-      verifiedWeightKg: verifyWeightKg,
+      verifiedWeightKg: safeWeight,
       verifiedCleanliness: verifyClean,
       clearRiskFlag: true,
       note: verifyNote,
-    });
+    })) return failed();
     setVerifyNote('');
     notify({
       tone: 'success',
       title: `Lote ${target.code} verificado por gestor`,
-      description: `Peso verificado en báscula: ${formatKg(verifyWeightKg)}. Ya puedes evaluarlo en Compatibilidad.`,
+      description: `Peso verificado en báscula: ${formatKg(safeWeight)}. Ya puedes evaluarlo en Compatibilidad.`,
     });
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
+    <motion.div
+      {...pageTransition}
+      className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8"
+    >
       <PageHeader
         eyebrow="Trazabilidad verificable · Fases 3 y 4"
         title="Operaciones, Lotes, Compatibilidad y Panel del Gestor"
@@ -326,6 +348,14 @@ export function LotsAndCompatibilityPage() {
         ]}
       />
 
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: DURATION.base, ease: EASE_EDITORIAL }}
+        >
       {/* TAB 1: OPERACIONES Y LOTES */}
       {tab === 'lotes' && (
         <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
@@ -434,7 +464,7 @@ export function LotsAndCompatibilityPage() {
                           <Button
                             size="sm"
                             variant="secondary"
-                            onClick={() => updateOperationStatus(op.id, 'en_proceso')}
+                            onClick={async () => {if (!await updateOperationStatus(op.id, 'en_proceso')) failed();}}
                           >
                             Iniciar recolección
                           </Button>
@@ -442,8 +472,9 @@ export function LotsAndCompatibilityPage() {
                         <Button
                           size="sm"
                           variant="accent"
-                          onClick={() => {
-                            const { createdLot } = simulateOpportunityRecovery(op.id);
+                          onClick={async () => {
+                            const { createdLot } = await simulateOpportunityRecovery(op.id);
+                            if (!createdLot) return failed();
                             if (createdLot) {
                               notify({
                                 tone: 'success',
@@ -560,19 +591,28 @@ export function LotsAndCompatibilityPage() {
                             className="hidden"
                             onChange={async (e) => {
                               const file = e.target.files?.[0];
+                              e.target.value = '';
                               if (!file) return;
-                              const dataUrl = await readFileAsDataUrl(file);
-                              addLotEvidence(lot.id, {
-                                kind: 'lote',
-                                label: 'Evidencia de acopio',
-                                fileName: file.name,
-                                dataUrl,
-                                uploadedBy: currentUser.displayName,
-                              });
-                              notify({
-                                tone: 'info',
-                                title: `Evidencia "${file.name}" adjuntada a ${lot.code}`,
-                              });
+                              try {
+                                const dataUrl = await readFileAsDataUrl(file);
+                                if(!await addLotEvidence(lot.id, {
+                                  kind: 'lote',
+                                  label: 'Evidencia de acopio',
+                                  fileName: file.name,
+                                  dataUrl,
+                                  uploadedBy: currentUser.displayName,
+                                })) {notify({tone:'error',title:'No se guardó el cambio. Verifica tus permisos y vuelve a intentarlo.'});return;}
+                                notify({
+                                  tone: 'info',
+                                  title: `Evidencia "${file.name}" adjuntada a ${lot.code}`,
+                                });
+                              } catch (err) {
+                                notify({
+                                  tone: 'error',
+                                  title: 'Error al leer archivo',
+                                  description: err instanceof Error ? err.message : 'Intenta con otra imagen o PDF.',
+                                });
+                              }
                             }}
                           />
                         </label>
@@ -581,7 +621,8 @@ export function LotsAndCompatibilityPage() {
                             type="button"
                             onClick={() => {
                               setVerifyLotId(lot.id);
-                              setVerifyWeightKg(lot.declaredWeightKg);
+                              setVerifyWeightKg(lot.verifiedWeightKg ?? lot.declaredWeightKg);
+                              setVerifyClean(lot.verifiedCleanliness ?? lot.cleanliness ?? 'limpio');
                               setTab('gestor');
                             }}
                             className="cursor-pointer font-medium text-tp-petrol hover:underline"
@@ -801,6 +842,10 @@ export function LotsAndCompatibilityPage() {
           </Card>
 
           {(() => {
+            const available = activeCompatReq && ['abierta','en_cumplimiento'].includes(activeCompatReq.status)
+              && (compatTargetType==='lot' ? activeCompatLot?.status==='disponible' &&
+                (!activeCompatLot.committedKg || activeCompatLot.buyerRequestId===activeCompatReq.id)
+                : activeCompatCons?.buyerRequestId===activeCompatReq.id && ['abierta','lista'].includes(activeCompatCons.status));
             const report = compatTargetType === 'lot' ? lotCompatReport : consCompatReport;
             if (!report) {
               return (
@@ -869,7 +914,7 @@ export function LotsAndCompatibilityPage() {
                 <Card tone={report.canRequestDelivery ? 'verified' : 'estimated'} className="space-y-4 text-xs">
                   <h3 className="text-sm font-bold text-tp-ink">Reserva atómica y entrega</h3>
                   <p className="text-tp-muted">
-                    {report.canRequestDelivery
+                    {!available ? 'Selecciona un lote disponible o un consolidado abierto para la misma solicitud.' : report.canRequestDelivery
                       ? 'Todos los requisitos obligatorios se cumplen. Puedes ejecutar una reserva atómica (protegida contra doble reserva) y programar la entrega.'
                       : 'El botón "Solicitar entrega" permanece bloqueado hasta cumplir el 100 % de los criterios obligatorios.'}
                   </p>
@@ -885,10 +930,11 @@ export function LotsAndCompatibilityPage() {
                     </div>
                   )}
 
+                  {!isDemoMode && <label className="flex items-center gap-2"><input type="checkbox" checked={receiverDocsVerified} onChange={e=>setReceiverDocsVerified(e.target.checked)} /> Documentación del receptor revisada</label>}
                   <Button
                     variant="accent"
                     className="w-full"
-                    disabled={!report.canRequestDelivery}
+                    disabled={!available || !report.canRequestDelivery}
                     icon={
                       report.canRequestDelivery ? (
                         <Truck className="h-4 w-4" />
@@ -898,11 +944,11 @@ export function LotsAndCompatibilityPage() {
                     }
                     onClick={handleReserveAndSchedule}
                   >
-                    Solicitar entrega (Reserva atómica)
+                    {available ? 'Solicitar entrega (Reserva atómica)' : 'No disponible para esta solicitud'}
                   </Button>
 
                   <p className="text-[11px] text-tp-muted">
-                    Reservas activas en sistema: <strong className="tp-num">{reservations.length}</strong>.
+                    Reservas activas en sistema: <strong className="tp-num">{reservations.filter(r=>r.status==='activa').length}</strong>.
                   </p>
                 </Card>
               </div>
@@ -952,7 +998,10 @@ export function LotsAndCompatibilityPage() {
                     onChange={(e) => {
                       setVerifyLotId(e.target.value);
                       const l = lots.find((x) => x.id === e.target.value);
-                      if (l) setVerifyWeightKg(l.declaredWeightKg);
+                      if (l) {
+                        setVerifyWeightKg(l.verifiedWeightKg ?? l.declaredWeightKg);
+                        setVerifyClean(l.verifiedCleanliness ?? l.cleanliness ?? 'limpio');
+                      }
                     }}
                     className="min-h-11 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
                   >
@@ -1084,22 +1133,38 @@ export function LotsAndCompatibilityPage() {
                         <Button
                           size="sm"
                           variant="secondary"
+                          disabled={pdfBusyId === del.id || !['recibida','aprovechamiento_confirmado'].includes(del.status)}
                           icon={<Download className="h-3.5 w-3.5" />}
                           onClick={async () => {
-                            await generateDeliveryReceiptPdf({
-                              delivery: del,
-                              lot,
-                              consolidation: cons,
-                              buyerRequest: req,
-                            });
-                            notify({
-                              tone: 'success',
-                              title: `Constancia ${del.code} descargada`,
-                              description: 'PDF con código QR listo para auditoría y jurado.',
-                            });
+                            setPdfBusyId(del.id);
+                            try {
+                              const firstMemberLot = cons?.lotIds[0]
+                                ? lots.find((l) => l.id === cons.lotIds[0])
+                                : undefined;
+                              await generateDeliveryReceiptPdf({
+                                delivery: del,
+                                lot,
+                                consolidation: cons,
+                                buyerRequest: req,
+                                fallbackPublicToken: firstMemberLot?.publicToken,
+                              });
+                              notify({
+                                tone: 'success',
+                                title: `Constancia ${del.code} descargada`,
+                                description: 'PDF con código QR listo para auditoría y jurado.',
+                              });
+                            } catch (err) {
+                              notify({
+                                tone: 'error',
+                                title: 'No se pudo generar el PDF',
+                                description: err instanceof Error ? err.message : 'Intenta nuevamente.',
+                              });
+                            } finally {
+                              setPdfBusyId(null);
+                            }
                           }}
                         >
-                          Constancia PDF + QR
+                          {pdfBusyId === del.id ? 'Generando PDF...' : 'Constancia PDF + QR'}
                         </Button>
                       </div>
 
@@ -1143,14 +1208,22 @@ export function LotsAndCompatibilityPage() {
                               size="sm"
                               variant="primary"
                               icon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                              onClick={() => {
-                                confirmDeliveryReception({
+                              onClick={async () => {
+                                if (!Number.isFinite(recKg) || recKg <= 0) {
+                                  notify({
+                                    tone: 'warning',
+                                    title: 'Peso inválido',
+                                    description: 'Ingresa un peso recibido mayor a 0 kg.',
+                                  });
+                                  return;
+                                }
+                                if (!await confirmDeliveryReception({
                                   deliveryId: del.id,
                                   receivedKg: recKg,
                                   materialState: del.materialState,
                                   observations: reason || 'Recepción conforme en báscula.',
-                                  evidenceFileName: `recepcion-${del.code}.jpg`,
-                                });
+                                  evidenceFileName: isDemoMode ? `recepcion-${del.code}.jpg` : undefined,
+                                })) return failed();
                                 notify({
                                   tone: 'success',
                                   title: `Recepción ${del.code} confirmada`,
@@ -1164,11 +1237,11 @@ export function LotsAndCompatibilityPage() {
                               size="sm"
                               variant="secondary"
                               icon={<AlertCircle className="h-3.5 w-3.5" />}
-                              onClick={() => {
-                                requestDeliveryCorrection(
+                              onClick={async () => {
+                                if (!await requestDeliveryCorrection(
                                   del.id,
                                   reason || 'Se requiere secar y reempacar el material.',
-                                );
+                                )) return failed();
                                 notify({ tone: 'warning', title: 'Corrección solicitada' });
                               }}
                             >
@@ -1178,7 +1251,7 @@ export function LotsAndCompatibilityPage() {
                               size="sm"
                               variant="danger"
                               icon={<XCircle className="h-3.5 w-3.5" />}
-                              onClick={() => {
+                              onClick={async () => {
                                 if (!reason.trim()) {
                                   notify({
                                     tone: 'warning',
@@ -1187,7 +1260,7 @@ export function LotsAndCompatibilityPage() {
                                   });
                                   return;
                                 }
-                                rejectDelivery(del.id, reason);
+                                if (!await rejectDelivery(del.id, reason)) return failed();
                                 notify({ tone: 'error', title: 'Entrega rechazada con justificación' });
                               }}
                             >
@@ -1226,8 +1299,8 @@ export function LotsAndCompatibilityPage() {
                             <Button
                               size="sm"
                               variant="accent"
-                              onClick={() => {
-                                const res = confirmUtilization({
+                              onClick={async () => {
+                                const res = await confirmUtilization({
                                   deliveryId: del.id,
                                   evidenceFileName: utilEv.fileName,
                                   evidenceDataUrl: utilEv.dataUrl,
@@ -1235,7 +1308,7 @@ export function LotsAndCompatibilityPage() {
                                 if (!res.ok) {
                                   notify({
                                     tone: 'error',
-                                    title: 'Bloqueado sin evidencia',
+                                    title: 'No se pudo confirmar el aprovechamiento',
                                     description: res.error,
                                   });
                                   return;
@@ -1295,6 +1368,8 @@ export function LotsAndCompatibilityPage() {
           </div>
         </div>
       )}
-    </div>
+        </motion.div>
+      </AnimatePresence>
+    </motion.div>
   );
 }

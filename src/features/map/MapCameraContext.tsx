@@ -1,3 +1,5 @@
+import { useChain } from '@/chain/context';
+import { last, net, today, titles } from '@/chain/model';
 import {
   createContext,
   useCallback,
@@ -11,12 +13,7 @@ import {
 import { useToast } from '@/components/ToastProvider';
 import { findNearestZone } from '@/lib/geoProjection';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
-import type {
-  Coordinates,
-  MapMarkerItem,
-  TerritorialZone,
-  ZoneCategory,
-} from '@/types/domain';
+import type { Coordinates, MapMarkerItem, TerritorialZone, ZoneCategory } from '@/types/domain';
 import {
   ZERO_PADDING,
   detectWebGLSupport,
@@ -96,6 +93,7 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
   const { notify } = useToast();
 
   const controllerRef = useRef<MapCameraController | null>(null);
+  const lastExplicitFlyAtRef = useRef<number>(0);
   const lastStageRef = useRef<StageConfig>({
     mode: 'landing',
     padding: ZERO_PADDING,
@@ -122,6 +120,57 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
   const [draftCoords, setDraftCoords] = useState<Coordinates | null>(null);
   const [stageMode, setStageMode] = useState<StageMode>('landing');
 
+  const { rows, demo } = useChain();
+  const operational = useMemo(() => {
+    const list: MapMarkerItem[] = [];
+    for (const e of rows) {
+      const d = e.data;
+      if (
+        !d.lat ||
+        !d.lng ||
+        !['fuente', 'jornada', 'organizacion', 'lote', 'requisito'].includes(e.kind)
+      )
+        continue;
+      if (
+        (e.kind === 'lote' && (last(rows, e.id, 'acuerdo') || d.until! < today())) ||
+        (e.kind === 'requisito' && d.until! < today())
+      )
+        continue;
+      const area = d.type || d.origin;
+      const zoneCategory =
+        area === 'Playa' ? 'playa' : area === 'Caño' ? 'canal' : 'zona_turistica';
+      if (activeCategory !== 'all' && activeCategory !== zoneCategory) continue;
+      const event = last(
+        rows.filter((x) => !['lote', 'costo', 'pago', 'factura'].includes(x.kind)),
+        e.id,
+      );
+      const info =
+        event?.data.available ||
+        event?.data.decision ||
+        titles[event?.kind || ''] ||
+        (e.kind === 'lote' ? 'Disponible' : 'Registrado');
+      for (const key of d.eca ? [e.kind, 'eca'] : [e.kind]) {
+        if (!layers[key as keyof MarkerLayers]) continue;
+        const title = key === 'eca' ? d.eca! : d.name || d.material + ' · ' + net(d) + ' kg';
+        const category = key === 'eca' ? 'ECA' : titles[key]!;
+        list.push({
+          id: key + '-' + e.id,
+          sourceId: e.id,
+          entityKind: e.kind === 'requisito' ? 'buyer' : 'opportunity',
+          title,
+          shortLabel: category,
+          sectorId: 'chain',
+          coords: { lat: Number(d.lat), lon: Number(d.lng) },
+          zoneCategory,
+          status: event ? 'en_recuperacion' : 'pendiente_validacion',
+          subtitle: category + ' · ' + info,
+          description: [category, title, d.zone, d.material, info].filter(Boolean).join(' · '),
+          isDemo: demo,
+        });
+      }
+    }
+    return list;
+  }, [rows, layers, demo, activeCategory]);
   const markers = useMemo(
     () =>
       buildMapMarkers({
@@ -130,8 +179,8 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
         buyerRequests,
         layers,
         activeCategory,
-      }),
-    [opportunities, reports, buyerRequests, layers, activeCategory],
+      }).concat(operational),
+    [opportunities, reports, buyerRequests, layers, activeCategory, operational],
   );
 
   const selectedMarker = useMemo(
@@ -179,8 +228,11 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
       }
 
       if (prev.mode === 'veiled') {
-        ctrl.setPadding(config.padding, { immediate: true });
-        ctrl.veilOut();
+        const hadRecentExplicitFly = Date.now() - lastExplicitFlyAtRef.current < 900;
+        ctrl.setPadding(config.padding, { immediate: !hadRecentExplicitFly });
+        if (!hadRecentExplicitFly) {
+          ctrl.veilOut();
+        }
         ctrl.setDrift(config.drift);
         return;
       }
@@ -207,6 +259,16 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const queuedFocus = useRef<((controller: MapCameraController) => void) | null>(null);
+  const focus = useCallback(
+    (move: (controller: MapCameraController) => void) => {
+      lastExplicitFlyAtRef.current = Date.now();
+      if (controllerRef.current && ready) move(controllerRef.current);
+      else queuedFocus.current = move;
+    },
+    [ready],
+  );
+
   const markReady = useCallback(() => {
     setReady(true);
     const pending = pendingStageRef.current;
@@ -215,6 +277,10 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
       executeStage(pending.config, { ...pending.opts, immediate: true });
     } else {
       executeStage(lastStageRef.current, { immediate: true });
+    }
+    if (controllerRef.current && queuedFocus.current) {
+      queuedFocus.current(controllerRef.current);
+      queuedFocus.current = null;
     }
   }, [executeStage]);
 
@@ -238,31 +304,39 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
     setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  const selectZone = useCallback((zone: TerritorialZone) => {
-    setSelectedZoneId(zone.id);
-    controllerRef.current?.flyToZone(zone);
-  }, []);
+  const selectZone = useCallback(
+    (zone: TerritorialZone) => {
+      setSelectedZoneId(zone.id);
+      focus((ctrl) => ctrl.flyToZone(zone));
+    },
+    [focus],
+  );
 
   const selectZoneById = useCallback(
     (zoneId: string) => {
       setSelectedZoneId(zoneId);
       const found = zones.find((z) => z.id === zoneId);
-      if (found) controllerRef.current?.flyToZone(found);
+      if (found) {
+        focus((ctrl) => ctrl.flyToZone(found));
+      }
     },
-    [zones],
+    [zones, focus],
   );
 
-  const selectMarker = useCallback((marker: MapMarkerItem | null) => {
-    if (!marker) {
-      setSelectedMarkerId(null);
-      return;
-    }
-    setDraftCoords(null);
-    setPickModeState(false);
-    setSelectedMarkerId(marker.id);
-    setSelectedZoneId(marker.sectorId);
-    controllerRef.current?.flyToMarker(marker);
-  }, []);
+  const selectMarker = useCallback(
+    (marker: MapMarkerItem | null) => {
+      if (!marker) {
+        setSelectedMarkerId(null);
+        return;
+      }
+      setDraftCoords(null);
+      setPickModeState(false);
+      setSelectedMarkerId(marker.id);
+      setSelectedZoneId(marker.sectorId);
+      focus((ctrl) => ctrl.flyToMarker(marker));
+    },
+    [focus],
+  );
 
   const selectMarkerById = useCallback((markerId: string | null, sectorId?: string) => {
     setSelectedMarkerId(markerId);
@@ -286,8 +360,8 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
 
   const flyToOverview = useCallback(() => controllerRef.current?.flyToOverview(), []);
   const flyToCoords = useCallback(
-    (coords: Coordinates, zoom?: number) => controllerRef.current?.flyToCoords(coords, zoom),
-    [],
+    (coords: Coordinates, zoom?: number) => focus((ctrl) => ctrl.flyToCoords(coords, zoom)),
+    [focus],
   );
   const flyToPose = useCallback(
     (pose: CameraPose, opts?: { duration?: number }) =>

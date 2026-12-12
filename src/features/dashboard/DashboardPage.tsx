@@ -74,16 +74,39 @@ export function DashboardPage() {
     });
   }, [applyStage]);
 
+  const filteredByDate = useMemo(() => {
+    const days = dateRange === '7d' ? 7 : dateRange === '30d' ? 30 : 90;
+    const cutoffMs = Date.now() - days * 86_400_000;
+    const within = (iso: string) => {
+      const ts = Date.parse(iso);
+      return Number.isNaN(ts) || ts >= cutoffMs;
+    };
+    return {
+      lots: lots.filter((l) => within(l.createdAt)),
+      reports: reports.filter((r) => within(r.reportedAt)),
+      opportunities: opportunities.filter((o) => within(o.createdAt)),
+    };
+  }, [lots, reports, opportunities, dateRange]);
+
   const metrics = useMemo(() => {
-    const uniqueLots = new Map(lots.map((l) => [l.id, l]));
+    const priceByRequest = new Map(buyerRequests.map((r) => [r.id, r.pricePerKgCop]));
+    const defaultPrice = buyerRequests[0]?.pricePerKgCop ?? 1500;
+    const uniqueLots = new Map(filteredByDate.lots.map((l) => [l.id, l]));
     let declaredKg = 0;
     let verifiedKg = 0;
     let deliveredKg = 0;
+    let confirmedIncomeCop = 0;
     for (const lot of uniqueLots.values()) {
       declaredKg += lot.declaredWeightKg;
       if (typeof lot.verifiedWeightKg === 'number') verifiedKg += lot.verifiedWeightKg;
       if (lot.status === 'entregado' || lot.status === 'aprovechamiento_confirmado') {
-        deliveredKg += lot.verifiedWeightKg ?? lot.declaredWeightKg;
+        const effectiveKg = lot.verifiedWeightKg ?? lot.declaredWeightKg;
+        deliveredKg += effectiveKg;
+        const unitPrice =
+          lot.pricePerKgCop ??
+          (lot.buyerRequestId ? priceByRequest.get(lot.buyerRequestId) : undefined) ??
+          defaultPrice;
+        confirmedIncomeCop += calculateEstimatedGrossCop(effectiveKg, unitPrice);
       }
     }
 
@@ -91,7 +114,7 @@ export function DashboardPage() {
       .filter((r) => r.status === 'abierta' || r.status === 'en_cumplimiento')
       .reduce((sum, r) => sum + Math.max(0, r.targetQuantityKg - r.fulfilledKg), 0);
 
-    const estimatedGrossCop = opportunities.reduce(
+    const estimatedGrossCop = filteredByDate.opportunities.reduce(
       (sum, op) => sum + calculateEstimatedGrossCop(op.estimatedKg, op.pricePerKgCop),
       0,
     );
@@ -102,17 +125,20 @@ export function DashboardPage() {
       deliveredKg,
       activeDemandKg,
       estimatedGrossCop,
-      confirmedIncomeCop: 0,
+      confirmedIncomeCop,
       lotsCount: uniqueLots.size,
       activeRequestsCount: buyerRequests.filter(
         (r) => r.status === 'abierta' || r.status === 'en_cumplimiento',
       ).length,
     };
-  }, [lots, buyerRequests, opportunities]);
+  }, [filteredByDate, buyerRequests]);
 
   const openOpportunities = useMemo(
-    () => opportunities.filter((o) => o.status !== 'completada' && o.status !== 'cancelada'),
-    [opportunities],
+    () =>
+      filteredByDate.opportunities.filter(
+        (o) => o.status !== 'completada' && o.status !== 'cancelada',
+      ),
+    [filteredByDate.opportunities],
   );
 
   const sectorRows = useMemo(() => {
@@ -125,12 +151,12 @@ export function DashboardPage() {
       activity: computeZoneActivity({
         zoneId: zone.id,
         buyerRequests,
-        opportunities,
-        reports,
-        lots,
+        opportunities: filteredByDate.opportunities,
+        reports: filteredByDate.reports,
+        lots: filteredByDate.lots,
       }),
     }));
-  }, [zones, categoryFilter, buyerRequests, opportunities, reports, lots]);
+  }, [zones, categoryFilter, buyerRequests, filteredByDate]);
 
   const handleOpenSectorInMap = (zone: TerritorialZone) => {
     selectZone(zone);
@@ -413,10 +439,10 @@ export function DashboardPage() {
                 <EmptyState
                   icon={<Factory className="h-5 w-5" />}
                   title="Sin solicitudes industriales"
-                  description="En Fase 2 los compradores podrán publicar demanda recurrente con precio/kg y punto de entrega."
+                  description="Publica demanda recurrente con precio de referencia por kilogramo y punto de recepción desde el módulo de Oportunidades."
                   action={
                     <ButtonLink to="/oportunidades" variant="secondary" size="sm">
-                      Ver hoja de ruta Fase 2
+                      Abrir Oportunidades
                     </ButtonLink>
                   }
                 />
@@ -504,7 +530,15 @@ export function DashboardPage() {
                   <CartesianGrid strokeDasharray="3 3" stroke="#DDE3E0" />
                   <XAxis dataKey="sector" tick={{ fontSize: 11, fill: '#64736F' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#64736F' }} />
-                  <Tooltip />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid #DDE3E0',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                      boxShadow: '0 10px 30px -12px rgba(20, 50, 47, 0.16)',
+                    }}
+                  />
                   <Bar dataKey="declarado" name="Declarado (kg)" fill="#397D9B" radius={[5, 5, 0, 0]} />
                   <Bar dataKey="verificado" name="Verificado (kg)" fill="#36845B" radius={[5, 5, 0, 0]} />
                 </BarChart>

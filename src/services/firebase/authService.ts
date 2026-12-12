@@ -1,12 +1,16 @@
 import {
   createUserWithEmailAndPassword,
-  onAuthStateChanged,
+  GithubAuthProvider,
+  onIdTokenChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore';
 import type { UserRole } from '@/types/domain';
 import { getFirebaseServices } from './firebaseConfig';
 
@@ -15,11 +19,14 @@ export interface AuthUserProfile {
   email: string;
   displayName: string;
   role: UserRole;
+  orgId?: string;
   organizationName: string;
   badgeText: string;
 }
 
 const ROLE_BADGE: Record<UserRole, string> = {
+  GENERADOR: 'Generador',
+  ALIADO: 'Aliado',
   CIUDADANO: 'Ciudadanía activa · Cartagena',
   RECUPERADOR: 'Recuperador territorial',
   GESTOR: 'Gestor ambiental autorizado',
@@ -27,109 +34,149 @@ const ROLE_BADGE: Record<UserRole, string> = {
   ADMINISTRADOR: 'Administración y auditoría',
 };
 
+function services() {
+  const fb = getFirebaseServices();
+  if (!fb) throw Error('Firebase no disponible');
+  return fb;
+}
+
 export async function registerWithFirebase(params: {
   email: string;
   password: string;
   displayName: string;
-  role: UserRole;
-  organizationName: string;
-}): Promise<AuthUserProfile> {
-  const services = getFirebaseServices();
-  if (!services) {
-    throw new Error(
-      'Firebase no está configurado en .env. Agrega las credenciales VITE_FIREBASE_* para habilitar registro real.',
-    );
+}) {
+  const { auth } = services();
+  const { user } = await createUserWithEmailAndPassword(auth, params.email.trim(), params.password);
+  try {
+    await updateProfile(user, { displayName: params.displayName.trim() });
+    await sendEmailVerification(user);
+  } finally {
+    await signOut(auth);
   }
-
-  const cred = await createUserWithEmailAndPassword(
-    services.auth,
-    params.email.trim(),
-    params.password,
-  );
-  await updateProfile(cred.user, { displayName: params.displayName.trim() });
-
-  const profile: AuthUserProfile = {
-    uid: cred.user.uid,
-    email: cred.user.email ?? params.email.trim(),
-    displayName: params.displayName.trim(),
-    role: params.role,
-    organizationName: params.organizationName.trim() || 'Independiente · Cartagena',
-    badgeText: ROLE_BADGE[params.role],
-  };
-
-  await setDoc(doc(services.db, 'users', cred.user.uid), {
-    ...profile,
-    createdAt: serverTimestamp(),
-  });
-
-  return profile;
 }
 
-export async function loginWithFirebase(params: {
-  email: string;
-  password: string;
-}): Promise<AuthUserProfile> {
-  const services = getFirebaseServices();
-  if (!services) {
-    throw new Error(
-      'Firebase no está configurado en .env. Agrega las credenciales VITE_FIREBASE_* para iniciar sesión.',
-    );
-  }
-
-  const cred = await signInWithEmailAndPassword(
-    services.auth,
-    params.email.trim(),
-    params.password,
-  );
-  return loadUserProfile(cred.user);
-}
-
-export async function logoutFromFirebase(): Promise<void> {
-  const services = getFirebaseServices();
-  if (!services) return;
-  await signOut(services.auth);
-}
-
-export async function loadUserProfile(user: User): Promise<AuthUserProfile> {
-  const services = getFirebaseServices();
-  if (services) {
-    const snap = await getDoc(doc(services.db, 'users', user.uid));
-    if (snap.exists()) {
-      const data = snap.data() as Partial<AuthUserProfile>;
-      const role = data.role ?? 'RECUPERADOR';
-      return {
-        uid: user.uid,
-        email: user.email ?? data.email ?? '',
-        displayName: data.displayName ?? user.displayName ?? user.email ?? 'Usuario',
-        role,
-        organizationName: data.organizationName ?? 'Cartagena de Indias',
-        badgeText: data.badgeText ?? ROLE_BADGE[role],
-      };
+async function completeLogin(user: User) {
+  const { auth } = services();
+  if (!user.email || !user.emailVerified) {
+    try {
+      if (!user.email) throw Error('email-required');
+      await sendEmailVerification(user);
+      return false;
+    } finally {
+      await signOut(auth);
     }
   }
-  return {
-    uid: user.uid,
-    email: user.email ?? '',
-    displayName: user.displayName ?? user.email ?? 'Usuario',
-    role: 'RECUPERADOR',
-    organizationName: 'Cartagena de Indias',
-    badgeText: ROLE_BADGE.RECUPERADOR,
-  };
+  try {
+    await ensureProfile(user);
+    return true;
+  } catch (error) {
+    await signOut(auth);
+    throw error;
+  }
 }
 
-export function subscribeFirebaseAuth(
-  callback: (profile: AuthUserProfile | null) => void,
-): () => void {
-  const services = getFirebaseServices();
-  if (!services) {
-    callback(null);
-    return () => {};
-  }
-  return onAuthStateChanged(services.auth, (user) => {
-    if (!user) {
+export async function loginWithFirebase(params: { email: string; password: string }) {
+  const { user } = await signInWithEmailAndPassword(
+    services().auth,
+    params.email.trim(),
+    params.password,
+  );
+  return completeLogin(user);
+}
+
+export async function loginWithGithub() {
+  const provider = new GithubAuthProvider();
+  provider.addScope('user:email');
+  const { user } = await signInWithPopup(services().auth, provider);
+  return completeLogin(user);
+}
+
+export async function resetPassword(email: string) {
+  await sendPasswordResetEmail(services().auth, email.trim());
+}
+
+export async function logoutFromFirebase() {
+  await signOut(services().auth);
+}
+
+function ensureProfile(user: User) {
+  const { db } = services();
+  const ref = doc(db, 'users', user.uid);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists()) {
+      if (snap.data().active !== true || !Object.hasOwn(ROLE_BADGE, snap.data().role))
+        throw Error('inactive');
+      return;
+    }
+    tx.set(ref, {
+      uid: user.uid,
+      role: 'CIUDADANO',
+      active: true,
+      email: user.email,
+      displayName: (user.displayName || user.email || 'Usuario').slice(0, 120),
+      createdAt: serverTimestamp(),
+    });
+  });
+}
+
+export function subscribeFirebaseAuth(callback: (profile: AuthUserProfile | null) => void) {
+  const { auth, db } = services();
+  let stopProfile: (() => void) | undefined;
+  let generation = 0;
+  let currentUid: string | undefined;
+  const stopAuth = onIdTokenChanged(auth, (user) => {
+    stopProfile?.();
+    const session = ++generation;
+    if (currentUid && currentUid !== user?.uid) callback(null);
+    currentUid = user?.uid;
+    if (!user || user.isAnonymous || !user.emailVerified || !user.email) {
       callback(null);
       return;
     }
-    void loadUserProfile(user).then(callback).catch(() => callback(null));
+    const valid = () => session === generation && auth.currentUser?.uid === user.uid;
+    stopProfile = onSnapshot(
+      doc(db, 'users', user.uid),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (!valid() || snap.metadata.hasPendingWrites) return;
+        if (snap.metadata.fromCache) {
+          callback(null);
+          return;
+        }
+        const data = snap.data();
+        if (
+          !data ||
+          data.active !== true ||
+          data.uid !== user.uid ||
+          !Object.hasOwn(ROLE_BADGE, data.role)
+        ) {
+          callback(null);
+          if (data) void signOut(auth);
+          return;
+        }
+        const role = data.role as UserRole;
+        callback({
+          uid: user.uid,
+          email: user.email!,
+          role,
+          displayName: data.displayName || user.displayName || 'Usuario',
+          orgId: data.orgId,
+          organizationName: data.organizationName || 'Independiente',
+          badgeText: ROLE_BADGE[role],
+        });
+      },
+      () => {
+        if (valid()) {
+          callback(null);
+          void signOut(auth);
+        }
+      },
+    );
   });
+  return () => {
+    generation++;
+    stopProfile?.();
+    stopAuth();
+  };
 }

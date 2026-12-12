@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Area,
   AreaChart,
@@ -38,7 +39,7 @@ import {
 import { useMapCamera } from '@/features/map/MapCameraContext';
 import { ZERO_PADDING } from '@/features/map/mapConstants';
 import { formatCop, formatKg } from '@/lib/format';
-import { LAYOUT_IDS } from '@/lib/motion';
+import { EASE_EDITORIAL, LAYOUT_IDS, pageTransition } from '@/lib/motion';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 import type { ZoneCategory } from '@/types/domain';
 
@@ -84,7 +85,10 @@ export function ImpactPage() {
   const assistantTools = useMemo(() => Object.values(ASSISTANT_TOOL_POLICIES), []);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
+    <motion.div
+      {...pageTransition}
+      className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8"
+    >
       <PageHeader
         eyebrow="Trazabilidad ambiental y económica · SPEC Sección 15"
         title="Dashboard de Impacto"
@@ -326,7 +330,12 @@ export function ImpactPage() {
                       <span className="tp-num font-bold text-tp-petrol">{formatKg(row.kg)}</span>
                     </div>
                     <div className="mt-1 h-2 overflow-hidden rounded-full bg-tp-line/70">
-                      <div className="h-full rounded-full bg-tp-petrol" style={{ width: `${pct}%` }} />
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${pct}%` }}
+                        transition={{ duration: 0.65, ease: EASE_EDITORIAL }}
+                        className="h-full rounded-full bg-tp-petrol"
+                      />
                     </div>
                   </div>
                 );
@@ -409,6 +418,6 @@ export function ImpactPage() {
           ))}
         </div>
       </Card>
-    </div>
+    </motion.div>
   );
 }

@@ -74,8 +74,7 @@ export function buildPublicPassport(params: {
     lot.status === 'reservado' ||
     lot.status === 'entregado' ||
     lot.status === 'aprovechamiento_confirmado';
-  const isDelivered =
-    lot.status === 'entregado' || lot.status === 'aprovechamiento_confirmado';
+  const isDelivered = lot.status === 'entregado' || lot.status === 'aprovechamiento_confirmado';
   const isUtilized = lot.status === 'aprovechamiento_confirmado';
 
   const milestones: PassportMilestone[] = [
@@ -145,13 +144,11 @@ export function buildPublicPassport(params: {
     },
   ];
 
-  // Filtrado estricto: jamás exponer nombres personales privados, emails, teléfonos ni coordenadas privadas
+  // La bitácora interna puede contener notas libres, nombres de archivos y datos de contacto.
   const publicEvents = events.map((ev) => ({
     id: ev.id,
-    title: ev.title,
-    detail: ev.detail
-      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[dato protegido]')
-      .replace(/\+?\d[\d\s-]{7,}\d/g, '[dato protegido]'),
+    title: ev.type.replaceAll('_', ' '),
+    detail: 'Evento registrado en la trazabilidad del lote.',
     actorRole: ev.actorRole,
     at: ev.at,
   }));
