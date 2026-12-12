@@ -228,6 +228,6 @@ if (process.env.TRAZAPLASTIC_FUNCTIONS_SERVE === 'true') {
     }
     sendJson(res, 404, { error: 'Ruta no encontrada.' });
   }).listen(port, process.env.HOST ?? '127.0.0.1', () => {
-    console.log(`Trazaplastic Functions escuchando en http://localhost:${port}`);
+    console.log(`Trazaplast Functions escuchando en http://localhost:${port}`);
   });
 }

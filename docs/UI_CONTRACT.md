@@ -1,4 +1,4 @@
-# UI_CONTRACT — Trazaplastic (Fases 1–5)
+# UI_CONTRACT — Trazaplast (Fases 1–5)
 
 > Contrato técnico de interfaz. Fuente de diseño: `docs/UI_UX_DESIGN.md`. Toda pantalla nueva en Fases 2–5 debe consumir estos tokens, primitivos y presets sin introducir colores, fuentes ni sombras ad hoc.
 

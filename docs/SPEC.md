@@ -55,7 +55,7 @@ Mantener separación entre presentación, dominio, infraestructura y servicios e
 
 ## 4. IDENTIDAD VISUAL
 
-> **Nota de vigencia:** La marca vigente es **Trazaplastic**. La paleta cromática, tipografía (**Roboto**), sistema de componentes y navegación oficiales están definidos en `docs/UI_UX_DESIGN.md` y `docs/UI_CONTRACT.md`, y prevalecen sobre cualquier lineamiento visual anterior para las Fases 1–5.
+> **Nota de vigencia:** La marca vigente es **Trazaplast**. La paleta cromática, tipografía (**Roboto**), sistema de componentes y navegación oficiales están definidos en `docs/UI_UX_DESIGN.md` y `docs/UI_CONTRACT.md`, y prevalecen sobre cualquier lineamiento visual anterior para las Fases 1–5.
 
 
 Crear un sistema reutilizable de diseño con botones, formularios, diálogos, tarjetas, paneles, insignias, tablas, filtros, estados de carga y notificaciones.

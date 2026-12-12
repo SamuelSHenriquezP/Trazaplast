@@ -161,7 +161,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
     <Modal
       open={open}
       onClose={onClose}
-      title={mode === 'login' ? 'Ingresar a Trazaplastic' : 'Crear cuenta'}
+      title={mode === 'login' ? 'Ingresar a Trazaplast' : 'Crear cuenta'}
     >
       <div className="space-y-4">
         {isDemo && (

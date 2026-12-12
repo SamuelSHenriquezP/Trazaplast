@@ -1,15 +1,15 @@
-# TRAZAPLASTIC — Diseño Integral de Interfaz UI/UX y Coreografía Espacial
+# TRAZAPLAST — Diseño Integral de Interfaz UI/UX y Coreografía Espacial
 
-> **Vigencia:** Esta especificación es la fuente de verdad visual y de experiencia de usuario de **Trazaplastic**. Reemplaza la paleta oscura y los lineamientos visuales previos de la Sección 4 de `docs/SPEC.md`, manteniendo intacta la lógica de negocio, la trazabilidad y el modelo comercial definidos en `docs/SPEC.md` y `docs/RETO_COMERCIAL.md`.
+> **Vigencia:** Esta especificación es la fuente de verdad visual y de experiencia de usuario de **Trazaplast**. Reemplaza la paleta oscura y los lineamientos visuales previos de la Sección 4 de `docs/SPEC.md`, manteniendo intacta la lógica de negocio, la trazabilidad y el modelo comercial definidos en `docs/SPEC.md` y `docs/RETO_COMERCIAL.md`.
 
 ---
 
 ## 1. Contexto del producto
-**Trazaplastic** (trazabilidad + plástico + TIC) conecta ciudadanos, turistas, recicladores, gestores ambientales y empresas transformadoras para recuperar plástico de las playas, canales y zonas turísticas de Cartagena de Indias, convertirlo en insumo industrial y generar oportunidades económicas para quienes lo recuperan.
+**Trazaplast** (trazabilidad + plástico) conecta ciudadanos, turistas, recicladores, gestores ambientales y empresas transformadoras para recuperar plástico de las playas, canales y zonas turísticas de Cartagena de Indias, convertirlo en insumo industrial y generar oportunidades económicas para quienes lo recuperan.
 
 El producto será presentado en un hackatón; debe proyectar desde el primer segundo la madurez de una startup tecnológica lista para operar comercialmente, permitiendo comprender el ciclo económico y territorial en pocos segundos.
 
-- **Identidad de marca:** Usar exclusivamente el nombre **Trazaplastic** en toda la interfaz y metadatos.
+- **Identidad de marca:** Usar exclusivamente el nombre **Trazaplast** en toda la interfaz y metadatos.
 - **Regla de logotipo:** No diseñar un logo nuevo. Reservar espacios limpios y proporcionales mediante un componente reutilizable (`BrandLogo` con variantes `light`, `dark` y `compact`) preparado para cargar el logotipo existente desde `public/brand/logo.svg` o `public/brand/logo.png`, con fallback tipográfico sobrio en Roboto.
 
 ---

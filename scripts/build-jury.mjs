@@ -33,5 +33,5 @@ await copyFile('server/demo.jpg', outDir + '/evidencia-demo.jpg');
 const file = outDir + '/manifest.webmanifest';
 const manifest = JSON.parse(await readFile(file, 'utf8'));
 await writeFile(file, JSON.stringify({
-  ...manifest, name: 'Trazaplastic · Demo para jurados', short_name: 'Trazaplast Demo', start_url: '/dashboard',
+  ...manifest, name: 'Trazaplast · Demo para jurados', short_name: 'Trazaplast Demo', start_url: '/dashboard',
 }));

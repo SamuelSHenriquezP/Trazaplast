@@ -32,7 +32,7 @@ export async function generateDeliveryReceiptPdf(params: {
   doc.setTextColor(245, 246, 240);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('TRAZAPLASTIC · CARTAGENA DE INDIAS', 16, 14);
+  doc.text('TRAZAPLAST · CARTAGENA DE INDIAS', 16, 14);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
@@ -55,7 +55,7 @@ export async function generateDeliveryReceiptPdf(params: {
   doc.text('ALCANCE DOCUMENTAL:', 20, 46.5);
   doc.setFont('helvetica', 'normal');
   doc.text(
-    'Este documento acredita el registro digital de entrega y trazabilidad en Trazaplastic. No sustituye ni constituye',
+    'Este documento acredita el registro digital de entrega y trazabilidad en Trazaplast. No sustituye ni constituye',
     20,
     51.5,
   );
@@ -196,7 +196,7 @@ export async function generateDeliveryReceiptPdf(params: {
   doc.setFontSize(7.5);
   doc.setTextColor(100, 115, 111);
   doc.text(`URL pública de verificación: ${passportUrl}`, 16, 284);
-  doc.text('Generado por Trazaplastic · Economía circular trazable', 16, 289);
+  doc.text('Generado por Trazaplast · Economía circular trazable', 16, 289);
 
   doc.save(`Constancia-${delivery.code}.pdf`);
 }

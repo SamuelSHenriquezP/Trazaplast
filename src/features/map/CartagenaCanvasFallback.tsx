@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -54,6 +55,39 @@ const VIEWS: Record<StageViewId, Omit<CameraState, 'pt' | 'pr' | 'pb' | 'pl'>> =
 
 const MAX_ZOOM = 16;
 
+function MobileRoute({ from, to }: {
+  from: { left: number; top: number };
+  to: { left: number; top: number };
+}) {
+  const maskId = useId();
+  const dx = to.left - from.left;
+  const dy = to.top - from.top;
+  const x = (from.left + to.left) / 2 - dy * 0.22;
+  const y = (from.top + to.top) / 2 + dx * 0.22 - Math.min(40, Math.hypot(dx, dy) * 0.15);
+  const d = `M${from.left},${from.top} Q${x},${y} ${to.left},${to.top}`;
+  return (
+    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" fill="none">
+      <defs>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+          <path className="tp-route-reveal" d={d} pathLength="1" stroke="white" strokeWidth="10" />
+        </mask>
+      </defs>
+      <path d={d} mask={`url(#${maskId})`} stroke="#ffe390" strokeWidth="3.5" strokeDasharray="6 5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function prepareRoads(roads: LocalCartagenaDataset['roads']) {
+  const groups = [new Path2D(), new Path2D(), new Path2D()];
+  for (const [group, points] of roads) {
+    const path = groups[group];
+    if (!path || points.length < 4) continue;
+    path.moveTo(points[0]!, points[1]!);
+    for (let i = 2; i + 1 < points.length; i += 2) path.lineTo(points[i]!, points[i + 1]!);
+  }
+  return groups;
+}
+
 const SECTOR_LABELS: Array<{ name: string; pos: [number, number]; water?: boolean }> = [
   { name: 'MAR CARIBE', pos: toLocal(-75.5618, 10.4206), water: true },
   { name: 'BAHÍA DE CARTAGENA', pos: toLocal(-75.5457, 10.3979), water: true },
@@ -103,6 +137,8 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
     const interactionRef = useRef<StageInteraction>('full');
     const veilSnapshotRef = useRef<CameraState | null>(null);
     const routeProgressRef = useRef<number>(1);
+    const roadsRef = useRef<Path2D[]>([]);
+    const destinationRef = useRef<CameraState | null>(null);
     const routeAnimRef = useRef<{ raf: number; timer: number }>({ raf: 0, timer: 0 });
     const draggingRef = useRef<{ x: number; y: number; id: number } | null>(null);
     const touchesRef = useRef(new Map<number, { x: number; y: number }>());
@@ -131,9 +167,9 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
     onModeChangeRef.current = onModeChange;
     onReadyRef.current = onReady;
 
-    const drawRef = useRef<() => void>(() => {});
+    const drawRef = useRef<(routeOnly?: boolean) => void>(() => {});
 
-    drawRef.current = () => {
+    drawRef.current = (routeOnly = false) => {
       const canvas = canvasRef.current;
       const data = datasetRef.current;
       const { w: W, h: H, dpr } = sizeRef.current;
@@ -219,15 +255,26 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       const roadColors = [MAP_COLORS.roadLocal, MAP_COLORS.roadCasing, MAP_COLORS.roadFill];
       const roadWidths = [1.5, 4, 7];
       for (let group = 0; group < 3; group++) {
-        ctx.beginPath();
-        for (const [kind, line] of data.roads) {
-          if (kind === group) ring(line, 0, false);
-        }
         ctx.strokeStyle = roadColors[group] ?? MAP_COLORS.roadFill;
-        ctx.lineWidth = Math.max(0.45, (roadWidths[group] ?? 1.5) * S);
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.stroke();
+        const width = Math.max(0.45, (roadWidths[group] ?? 1.5) * S);
+        const path = roadsRef.current[group];
+        if (mobile && path) {
+          ctx.save();
+          ctx.translate(cx - camera.x * S, cy + camera.y * S);
+          ctx.scale(S, -S);
+          ctx.lineWidth = width / S;
+          ctx.stroke(path);
+          ctx.restore();
+        } else {
+          ctx.beginPath();
+          for (const [kind, line] of data.roads) {
+            if (kind === group) ring(line, 0, false);
+          }
+          ctx.lineWidth = width;
+          ctx.stroke();
+        }
       }
 
       const sorted: Array<[number, ProjectedBuilding]> = [];
@@ -331,17 +378,16 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
         const dy = b[1] - a[1];
         const cxp = mx - dy * 0.22;
         const cyp = my + dx * 0.22 - Math.min(40, Math.hypot(dx, dy) * 0.15);
-        const steps = 48;
-        const last = Math.max(1, Math.round(progress * steps));
+        if (progress <= 0) return;
+        const t = progress;
+        const u = 1 - t;
         ctx.beginPath();
-        for (let i = 0; i <= last; i++) {
-          const t = i / steps;
-          const u = 1 - t;
-          const px = u * u * a[0] + 2 * u * t * cxp + t * t * b[0];
-          const py = u * u * a[1] + 2 * u * t * cyp + t * t * b[1];
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
+        ctx.moveTo(a[0], a[1]);
+        ctx.quadraticCurveTo(
+          u * a[0] + t * cxp, u * a[1] + t * cyp,
+          u * u * a[0] + 2 * u * t * cxp + t * t * b[0],
+          u * u * a[1] + 2 * u * t * cyp + t * t * b[1],
+        );
         ctx.setLineDash(dashed ? [6, 5] : []);
         ctx.lineCap = 'round';
         ctx.lineWidth = width;
@@ -372,7 +418,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       // Ruta seleccionada: trazado progresivo, discontinuo si es ilustrativa
       const selected = markersRef.current.find((m) => m.id === selectedIdRef.current);
       const delivery = collectionRoute(markersRef.current, selectedIdRef.current);
-      if (delivery) {
+      if (delivery && !mobile) {
         strokeArc(projectMarker(delivery.pickup), projectMarker(delivery.center),
           routeProgressRef.current, '#FFE390', 3.5, true, 1);
       }
@@ -420,6 +466,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
         ctx.globalAlpha = 1;
       }
 
+      if (routeOnly) return;
       setPinPositions(
         markersRef.current.map((marker) => {
           const loc = toLocal(marker.coords.lon, marker.coords.lat);
@@ -465,16 +512,19 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
 
       onModeChangeRef.current(end.pitch > 0.1);
 
-      if (mobile) duration = Math.min(duration, 220);
+      if (mobile) duration = Math.min(duration, flight ? 680 : travel > 20 ? 540 : 280);
       if (cameraMs(1) === 0 || duration === 0) {
+        destinationRef.current = null;
+        animRef.current = 0;
         cameraRef.current = end;
         drawRef.current();
         return;
       }
 
+      destinationRef.current = end;
       const t0 = performance.now();
       const step = (t: number) => {
-        const x = Math.min(1, (t - t0) / duration);
+        const x = Math.max(0, Math.min(1, (t - t0) / duration));
         const e = x * x * (3 - 2 * x);
         const pos = flight ? 1 - Math.pow(1 - e, 1.65) : e;
         cameraRef.current = {
@@ -491,14 +541,14 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
           pb: start.pb + (end.pb - start.pb) * e,
           pl: start.pl + (end.pl - start.pl) * e,
         };
-        drawRef.current();
         if (x < 1) {
           animRef.current = requestAnimationFrame(step);
         } else {
           cameraRef.current = end;
           animRef.current = 0;
-          drawRef.current();
+          destinationRef.current = null;
         }
+        drawRef.current();
       };
       animRef.current = requestAnimationFrame(step);
     };
@@ -519,6 +569,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
         .then((data) => {
           if (!active) return;
           datasetRef.current = data;
+          if (mobile && typeof Path2D !== 'undefined') roadsRef.current = prepareRoads(data.roads);
           buildingsRef.current = data.buildings.map(([h, known, p]) => {
             let x = 0;
             let y = 0;
@@ -558,7 +609,9 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       const anim = routeAnimRef.current;
       cancelAnimationFrame(anim.raf);
       window.clearTimeout(anim.timer);
-      if (mobile || cameraMs(1) === 0) {
+      const selected = markersRef.current.find((marker) => marker.id === selectedMarkerId);
+      const hasRoute = (!mobile && selected?.entityKind === 'report') || selected?.linkedBuyerId;
+      if (!hasRoute || cameraMs(1) === 0) {
         routeProgressRef.current = 1;
         scheduleDraw();
         return;
@@ -567,13 +620,13 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       anim.timer = window.setTimeout(() => {
         const t0 = performance.now();
         const step = (now: number) => {
-          const x = Math.min(1, (now - t0) / 1100);
-          routeProgressRef.current = 1 - Math.pow(1 - x, 3);
-          drawRef.current();
+          const x = Math.max(0, Math.min(1, (now - t0) / (mobile ? 680 : 1100)));
+          routeProgressRef.current = x * x * (3 - 2 * x);
+          if (!animRef.current && !rafRef.current) drawRef.current(true);
           if (x < 1) anim.raf = requestAnimationFrame(step);
         };
         anim.raf = requestAnimationFrame(step);
-      }, 450);
+      }, mobile ? 320 : 450);
       return () => {
         cancelAnimationFrame(anim.raf);
         window.clearTimeout(anim.timer);
@@ -723,6 +776,10 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
           setPadding: (padding, opts) => {
             if (paddingEquals(padding, paddingRef.current)) return;
             paddingRef.current = padding;
+            if (mobile && destinationRef.current && !opts?.immediate) {
+              Object.assign(destinationRef.current, padTarget());
+              return;
+            }
             animateCamera(padTarget(), opts?.immediate ? 0 : CAMERA_MOTION.paddingMs, false);
           },
 
@@ -734,6 +791,10 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
 
           setInteraction: (level) => {
             interactionRef.current = level;
+            if (level === 'none') {
+              touchesRef.current.clear();
+              draggingRef.current = null;
+            }
           },
 
           veilIn: () => {
@@ -760,12 +821,99 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
     );
 
     const canInteract = () => interactionRef.current !== 'none';
+    const route = mobile && showLabels ? collectionRoute(markers, selectedMarkerId) : null;
+    const pickup = route && pinPositions.find((pin) => pin.marker.id === route.pickup.id);
+    const center = route && pinPositions.find((pin) => pin.marker.id === route.center.id);
+    const endPointer = ({ pointerId }: { pointerId: number }) => {
+      const touches = touchesRef.current;
+      if (draggingRef.current?.id === pointerId) draggingRef.current = null;
+      if (touches.delete(pointerId) && touches.size === 1) {
+        const remaining = touches.entries().next().value;
+        if (remaining) draggingRef.current = { id: remaining[0], ...remaining[1] };
+      }
+    };
 
     return (
-      <div ref={wrapRef} className="relative h-full w-full overflow-hidden bg-map-sea-deep">
+      <div
+        ref={wrapRef}
+        className="relative h-full w-full touch-none overflow-hidden bg-map-sea-deep"
+        onPointerDown={(e) => {
+          if (!canInteract()) return;
+          if (e.target !== canvasRef.current && (!mobile || e.pointerType !== 'touch')) return;
+          cancelAnimationFrame(animRef.current);
+          animRef.current = 0;
+          destinationRef.current = null;
+          (e.target as Element).setPointerCapture(e.pointerId);
+          if (mobile && e.pointerType === 'touch') {
+            const touches = touchesRef.current;
+            if (!touches.size) suppressPickRef.current = false;
+            touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touches.size > 1) {
+              for (const id of touches.keys()) {
+                if (e.currentTarget.hasPointerCapture(id) || !e.currentTarget.isConnected) continue;
+                e.currentTarget.setPointerCapture(id);
+              }
+              suppressPickRef.current = true;
+              draggingRef.current = null;
+              return;
+            }
+          } else {
+            suppressPickRef.current = false;
+          }
+          draggingRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        }}
+        onPointerMove={(e) => {
+          const touches = touchesRef.current;
+          const previous = touches.get(e.pointerId);
+          if (previous) {
+            touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touches.size > 1) {
+              const other = [...touches].find(([id]) => id !== e.pointerId)?.[1];
+              if (!other || interactionRef.current !== 'full') return;
+              const previousGap = Math.hypot(previous.x - other.x, previous.y - other.y);
+              if (previousGap < 1) return;
+              const nextGap = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+              const cam = cameraRef.current;
+              const { w, h } = sizeRef.current;
+              const { cx, cy, S } = viewportOf(cam, w, h);
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = (previous.x + other.x) / 2 - rect.left - cx;
+              const y = (previous.y + other.y) / 2 - rect.top - cy;
+              cam.zoom = Math.max(0.7, Math.min(MAX_ZOOM, cam.zoom * nextGap / previousGap));
+              const nextScale = viewportOf(cam, w, h).S;
+              cam.x = Math.max(-2400, Math.min(2400, cam.x + x / S - (x + (e.clientX - previous.x) / 2) / nextScale));
+              cam.y = Math.max(-2900, Math.min(2900, cam.y - y / S + (y + (e.clientY - previous.y) / 2) / nextScale));
+              scheduleDraw();
+              return;
+            }
+          }
+          const dragging = draggingRef.current;
+          if (!dragging || dragging.id !== e.pointerId) return;
+          if (mobile && !suppressPickRef.current) {
+            if (Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 6) return;
+            suppressPickRef.current = true;
+          }
+          const cam = cameraRef.current;
+          const { w: W, h: H } = sizeRef.current;
+          const { S, cosP } = viewportOf(cam, W, H);
+          const dx = (e.clientX - dragging.x) / S;
+          const dy = (e.clientY - dragging.y) / (S * Math.max(0.25, cosP));
+          const cosB = Math.cos(cam.bearing);
+          const sinB = Math.sin(cam.bearing);
+          cam.x = Math.max(-2400, Math.min(2400, cam.x - (dx * cosB + dy * sinB)));
+          cam.y = Math.max(-2900, Math.min(2900, cam.y - (dx * sinB - dy * cosB)));
+          draggingRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+          scheduleDraw();
+        }}
+        onPointerUp={endPointer}
+        onPointerCancel={endPointer}
+        onLostPointerCapture={(e) => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) endPointer(e);
+        }}
+      >
         <canvas
           ref={canvasRef}
-          className={`block h-full w-full touch-none ${
+          className={`block h-full w-full ${
             pickMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
           }`}
           aria-label="Mapa interactivo de Cartagena"
@@ -789,72 +937,6 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
               lat: Math.round(lat * 1e6) / 1e6,
             });
           }}
-          onPointerDown={(e) => {
-            if (!canInteract()) return;
-            cancelAnimationFrame(animRef.current);
-            animRef.current = 0;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            if (mobile && e.pointerType === 'touch') {
-              const touches = touchesRef.current;
-              if (!touches.size) suppressPickRef.current = false;
-              touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-              if (touches.size > 1) {
-                suppressPickRef.current = true;
-                draggingRef.current = null;
-                return;
-              }
-            } else {
-              suppressPickRef.current = false;
-            }
-            draggingRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
-          }}
-          onPointerMove={(e) => {
-            const touches = touchesRef.current;
-            const previous = touches.get(e.pointerId);
-            if (previous) {
-              touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-              if (touches.size > 1) {
-                const other = [...touches].find(([id]) => id !== e.pointerId)?.[1];
-                if (!other || interactionRef.current !== 'full') return;
-                const previousGap = Math.hypot(previous.x - other.x, previous.y - other.y);
-                if (previousGap < 1) return;
-                const nextGap = Math.hypot(e.clientX - other.x, e.clientY - other.y);
-                const cam = cameraRef.current;
-                const { w, h } = sizeRef.current;
-                const { cx, cy, S } = viewportOf(cam, w, h);
-                const rect = e.currentTarget.getBoundingClientRect();
-                const x = (previous.x + other.x) / 2 - rect.left - cx;
-                const y = (previous.y + other.y) / 2 - rect.top - cy;
-                cam.zoom = Math.max(0.7, Math.min(MAX_ZOOM, cam.zoom * nextGap / previousGap));
-                const nextScale = viewportOf(cam, w, h).S;
-                cam.x = Math.max(-2400, Math.min(2400, cam.x + x / S - (x + (e.clientX - previous.x) / 2) / nextScale));
-                cam.y = Math.max(-2900, Math.min(2900, cam.y - y / S + (y + (e.clientY - previous.y) / 2) / nextScale));
-                scheduleDraw();
-                return;
-              }
-            }
-            const dragging = draggingRef.current;
-            if (!dragging || dragging.id !== e.pointerId) return;
-            if (mobile && !suppressPickRef.current) {
-              if (Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 6) return;
-              suppressPickRef.current = true;
-            }
-            const cam = cameraRef.current;
-            const { w: W, h: H } = sizeRef.current;
-            const { S, cosP } = viewportOf(cam, W, H);
-            const dx = (e.clientX - dragging.x) / S;
-            const dy = (e.clientY - dragging.y) / (S * Math.max(0.25, cosP));
-            const cosB = Math.cos(cam.bearing);
-            const sinB = Math.sin(cam.bearing);
-            cam.x = Math.max(-2400, Math.min(2400, cam.x - (dx * cosB + dy * sinB)));
-            cam.y = Math.max(-2900, Math.min(2900, cam.y - (dx * sinB - dy * cosB)));
-            draggingRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
-            scheduleDraw();
-          }}
-          onLostPointerCapture={(e) => {
-            touchesRef.current.delete(e.pointerId);
-            if (draggingRef.current?.id === e.pointerId) draggingRef.current = null;
-          }}
           onWheel={(e) => {
             if (interactionRef.current !== 'full') return;
             e.preventDefault();
@@ -866,6 +948,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
           }}
         />
 
+        {pickup && center && <MobileRoute key={pickup.marker.id} from={pickup} to={center} />}
         {showLabels && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
             {labelPositions.map(
@@ -904,7 +987,10 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
                   type="button"
                   aria-label={`${marker.title} — ${statusMeta.label}`}
                   aria-pressed={isSelected}
-                  onClick={() => onSelectMarker(marker)}
+                  onClick={(event) => {
+                    if (mobile && event.detail && suppressPickRef.current) return;
+                    onSelectMarker(marker);
+                  }}
                   style={{ left, top: mobile ? top + 22 : top, zIndex: isSelected ? 20 : marker.entityKind === 'collection' ? 15 : 10 }}
                   className="tp-map-pin pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full cursor-pointer flex-col items-center gap-1 select-none"
                 >

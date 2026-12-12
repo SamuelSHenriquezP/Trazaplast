@@ -46,7 +46,7 @@ async function resolveLogo(variant: BrandLogoVariant): Promise<string | null> {
 }
 
 /**
- * Logotipo de Trazaplastic. No define un logo nuevo: carga el existente desde
+ * Logotipo de Trazaplast. No define un logo nuevo: carga el existente desde
  * `public/brand/` y, si no está disponible, muestra un fallback tipográfico sobrio.
  */
 export function BrandLogo({ variant = 'light', height = 28, className = '' }: BrandLogoProps) {
@@ -71,7 +71,7 @@ export function BrandLogo({ variant = 'light', height = 28, className = '' }: Br
     return (
       <img
         src={src}
-        alt="Trazaplastic"
+        alt="Trazaplast"
         style={{ height }}
         className={`block w-auto select-none ${className}`}
         draggable={false}
@@ -86,7 +86,7 @@ export function BrandLogo({ variant = 'light', height = 28, className = '' }: Br
     return (
       <span
         role="img"
-        aria-label="Trazaplastic"
+        aria-label="Trazaplast"
         style={{ height, width: height }}
         className={`inline-grid select-none place-items-center rounded-lg border border-tp-line bg-tp-white font-bold tracking-tight text-tp-petrol ${className}`}
       >
@@ -98,11 +98,11 @@ export function BrandLogo({ variant = 'light', height = 28, className = '' }: Br
   return (
     <span
       role="img"
-      aria-label="Trazaplastic"
+      aria-label="Trazaplast"
       style={{ fontSize: Math.round(height * 0.72), lineHeight: 1 }}
       className={`inline-block select-none font-bold tracking-[-0.035em] ${textColor} ${className}`}
     >
-      Trazaplastic
+      Trazaplast
     </span>
   );
 }

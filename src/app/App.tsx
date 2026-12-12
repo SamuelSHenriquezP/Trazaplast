@@ -44,7 +44,7 @@ function SignInGate() {
     <main className="grid min-h-screen place-items-center bg-tp-bg px-5">
       <section className="tp-surface w-full max-w-md space-y-5 p-7">
         <Link to="/" className="font-bold text-tp-ocean">
-          Trazaplastic
+          Trazaplast
         </Link>
         <h1 className="text-2xl font-bold text-tp-petrol">Inicia sesión para continuar</h1>
         <p className="text-sm text-tp-muted">

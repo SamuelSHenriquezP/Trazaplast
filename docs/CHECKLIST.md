@@ -1,8 +1,8 @@
-# Checklist de Funcionalidades y Aceptación — Trazaplastic
+# Checklist de Funcionalidades y Aceptación — Trazaplast
 
 | # | Requisito / Criterio de aceptación (SPEC & Reto Comercial) | Estado | Evidencia en código |
 | :-: | :--- | :-: | :--- |
-| 1 | Identidad visual Trazaplastic, `BrandLogo`, tipografía Roboto + `tabular-nums`, bordes `1px` y `TruthBadge` | Cumplido | `src/index.css`, `src/components/BrandLogo.tsx`, `src/components/TruthBadge.tsx` |
+| 1 | Identidad visual Trazaplast, `BrandLogo`, tipografía Roboto + `tabular-nums`, bordes `1px` y `TruthBadge` | Cumplido | `src/index.css`, `src/components/BrandLogo.tsx`, `src/components/TruthBadge.tsx` |
 | 2 | Escenario 3D persistente (`SpatialMapStage`) sin desmontar WebGL + fallback Canvas 2D + reconocimiento de coordenadas | Cumplido | `src/features/map/SpatialMapStage.tsx`, `MapLibreCartagena3D.tsx`, `CartagenaCanvasFallback.tsx`, `OperationsMapPage.tsx` |
 | 3 | Demanda industrial recurrente (`buyerRequests`), Panel Empresarial, Mercado de Oportunidades y calculadora de ingreso bruto | Cumplido | `src/features/marketplace/OpportunitiesPage.tsx`, `src/domain/economics/economics.ts` |
 | 4 | Panel Económico del Recuperador ("Tu esfuerzo tiene valor": estimados, acordados, confirmados, costos y neto estimado) | Cumplido | `src/features/marketplace/OpportunitiesPage.tsx`, `src/domain/economics/economics.ts` |

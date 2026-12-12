@@ -4,7 +4,7 @@ export function buildPublicPassportUrl(publicToken: string): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
     return `${window.location.origin}/pasaporte/${encodeURIComponent(publicToken)}`;
   }
-  return `https://trazaplastic.app/pasaporte/${encodeURIComponent(publicToken)}`;
+  return `https://trazaplast.web.app/pasaporte/${encodeURIComponent(publicToken)}`;
 }
 
 export async function generateQrDataUrl(text: string): Promise<string> {

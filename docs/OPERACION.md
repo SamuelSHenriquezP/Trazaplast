@@ -1,8 +1,8 @@
-# Trazaplastic en Cartagena
+# Trazaplast en Cartagena
 
 [Abrir la aplicación](https://trazaplast.web.app/) · [Mercado y acopio](https://trazaplast.web.app/mercado) · [Mapa](https://trazaplast.web.app/mapa)
 
-[Ver video de la demostración](Demo-Trazaplastic.mp4)
+[Ver video de la demostración](Demo-Trazaplast.mp4)
 
 ## Demostración local
 
@@ -112,6 +112,6 @@ Para verificar un archivo de la versión anterior, ejecuta `node --env-file=.env
 
 ## Android
 
-Trazaplastic se distribuye como aplicación web instalable. En un teléfono con Chrome actualizado, abre la URL HTTPS publicada y elige **Instalar aplicación** desde el menú del navegador. La instalación usa el mismo sitio y los mismos servicios que la versión web. El flujo operativo requiere conexión.
+Trazaplast se distribuye como aplicación web instalable. En un teléfono con Chrome actualizado, abre la URL HTTPS publicada y elige **Instalar aplicación** desde el menú del navegador. La instalación usa el mismo sitio y los mismos servicios que la versión web. El flujo operativo requiere conexión.
 
 Antes de habilitar el uso en campo, comprueba desde el icono instalado el inicio de sesión con una cuenta verificada, el permiso de cámara y la carga de una foto, la ubicación con permiso concedido y denegado, el mapa y su alternativa cuando falla WebGL, el análisis de Vision, el registro de operaciones con evidencia y la apertura de un PDF o QR. Usa cuentas de prueba con los roles de cada flujo.

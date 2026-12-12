@@ -357,7 +357,7 @@ export function LandingPage() {
             onLightSheet ? 'tp-hud rounded-full px-3 sm:px-6' : 'border-b border-white/10 px-1 pb-2'
           }`}
         >
-          <Link to="/" aria-label="Trazaplastic inicio" className="shrink-0">
+          <Link to="/" aria-label="Trazaplast inicio" className="shrink-0">
             <BrandLogo variant={onLightSheet ? 'light' : 'dark'} height={26} />
           </Link>
 
@@ -526,7 +526,7 @@ export function LandingPage() {
                   transition={{ duration: 0.55, delay: 0.22, ease: EASE_EDITORIAL }}
                   className="mt-4 max-w-md text-[15px] leading-relaxed font-normal text-tp-ice/88 sm:text-base"
                 >
-                  Trazaplastic articula fuentes de residuos, organizaciones de recicladores y
+                  Trazaplast articula fuentes de residuos, organizaciones de recicladores y
                   compradores industriales mediante clasificación, trazabilidad y seguimiento de
                   materiales en Cartagena.
                 </motion.p>
@@ -1046,7 +1046,7 @@ export function LandingPage() {
                   Abastecimiento y recuperación de plástico en Cartagena
                 </h2>
                 <p className="max-w-2xl text-base leading-relaxed text-tp-muted sm:text-lg">
-                  Trazaplastic conecta a quienes generan, recuperan y compran material. Cada
+                  Trazaplast conecta a quienes generan, recuperan y compran material. Cada
                   recorrido conserva el registro de los pesos, los responsables y las evidencias.
                 </p>
               </motion.header>
@@ -1098,7 +1098,7 @@ export function LandingPage() {
                     <p className="mt-2 font-medium">Plásticos aprovechados en Colombia en 2024</p>
                     <p className="mt-2 text-sm leading-relaxed text-tp-ice/80">
                       Del total, 395.601 toneladas fueron de PET. Estas cifras nacionales son
-                      referencias del sector y se excluyen de los indicadores de Trazaplastic.
+                      referencias del sector y se excluyen de los indicadores de Trazaplast.
                     </p>
                   </div>
                 </div>

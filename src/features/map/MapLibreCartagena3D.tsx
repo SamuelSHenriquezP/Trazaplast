@@ -143,7 +143,7 @@ const ZONE_COLOR_EXPR = [
 function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification {
   return {
     version: 8,
-    name: 'Trazaplastic Cartagena 3D · costero realista offline',
+    name: 'Trazaplast Cartagena 3D · costero realista offline',
     sky: {
       'sky-color': '#1b556e',
       'sky-horizon-blend': 0.58,

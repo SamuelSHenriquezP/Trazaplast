@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Reglas de Firebase Storage — Trazaplastic (SPEC Sección 19).
+// Reglas de Firebase Storage — Trazaplast (SPEC Sección 19).
 service firebase.storage {
   match /b/{bucket}/o {
     function active(roles) {

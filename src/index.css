@@ -2,7 +2,7 @@
 @import "maplibre-gl/dist/maplibre-gl.css";
 
 /*
- * Trazaplastic — tokens de diseño (fuente: docs/UI_UX_DESIGN.md, inventario: docs/UI_CONTRACT.md).
+ * Trazaplast — tokens de diseño (fuente: docs/UI_UX_DESIGN.md, inventario: docs/UI_CONTRACT.md).
  * Tipografía: Roboto 300 / 400 / 500 / 700 únicamente.
  */
 @theme {
@@ -233,6 +233,17 @@
 .maplibregl-marker button,
 .tp-map-pin {
   cursor: pointer !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tp-route-reveal {
+    stroke-dasharray: 1;
+    animation: tp-route-reveal 760ms ease-in-out 280ms both;
+  }
+  @keyframes tp-route-reveal {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+  }
 }
 
 .tp-map-pin-pill {

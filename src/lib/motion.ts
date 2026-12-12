@@ -1,7 +1,7 @@
 import { useReducedMotion, type Transition, type Variants } from 'motion/react';
 
 /**
- * Presets de movimiento de Trazaplastic.
+ * Presets de movimiento de Trazaplast.
  * Física seca y precisa: sin rebotes infantiles. Todo es interrumpible y
  * degrada con `prefers-reduced-motion` (MotionConfig reducedMotion="user" en App).
  */

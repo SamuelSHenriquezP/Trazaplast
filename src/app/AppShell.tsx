@@ -24,6 +24,7 @@ import { Modal } from '@/components/Modal';
 import { ROLE_LABELS, RoleSwitcher } from '@/components/RoleSwitcher';
 import { TruthBadge } from '@/components/TruthBadge';
 import { AuthModal } from '@/features/auth/AuthModal';
+import { MapExit } from '@/features/map/MapExit';
 import { LAYOUT_IDS, SPRING_TACTILE } from '@/lib/motion';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 import type { UserRole } from '@/types/domain';
@@ -58,7 +59,7 @@ const SIDEBAR_GROUPS = [
 ];
 const ROUTE_TITLES = Object.fromEntries(SIDEBAR_GROUPS[0]!.items.map((i) => [i.to, i.label]));
 /**
- * Shell Operativo de Trazaplastic.
+ * Shell Operativo de Trazaplast.
  * - Escritorio (>= 768px): sidebar fija 240px en Verde petróleo (#14322F) + barra superior compacta (56px).
  * - Móvil (< 768px): barra superior ligera + barra inferior fija de 5 accesos con botón central Escanear.
  */
@@ -101,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         <div>
           <div className="flex h-[var(--size-topbar)] items-center border-b border-white/10 px-5">
-            <Link to="/" aria-label="Volver al inicio de Trazaplastic">
+            <Link to="/" aria-label="Volver al inicio de Trazaplast">
               <BrandLogo variant="dark" height={24} />
             </Link>
           </div>
@@ -183,7 +184,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <header className="pointer-events-auto fixed top-0 right-0 left-0 z-30 flex h-[var(--size-topbar)] items-center justify-between gap-3 border-b border-tp-line bg-tp-white/92 px-4 backdrop-blur-md md:left-[var(--size-sidebar)] md:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
-          <Link to="/" className="md:hidden" aria-label="Trazaplastic inicio">
+          {isMapCanvas && <MapExit />}
+          <Link to="/" className={isMapCanvas ? 'shrink-0 max-[359px]:hidden md:hidden' : 'md:hidden'} aria-label="Trazaplast inicio">
             <BrandLogo variant="light" height={22} />
           </Link>
           <span className="hidden text-xs font-medium tracking-[0.06em] text-tp-muted uppercase md:inline">
@@ -214,12 +216,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             kind={authProfile ? 'verified' : 'declared'}
             label={
               isPresentation || import.meta.env.MODE === 'demo'
-                ? 'Demo · Datos simulados'
+                ? isMapCanvas ? 'Demo' : 'Demo · Datos simulados'
                 : authProfile
                   ? 'Sesión verificada'
                   : 'Sin sesión'
             }
-            className="hidden sm:inline-flex"
+            className={isMapCanvas ? 'max-[389px]:!hidden' : 'hidden sm:inline-flex'}
           />
           {!isFirebaseLive && <div className="hidden lg:block"><RoleSwitcher /></div>}
         </div>

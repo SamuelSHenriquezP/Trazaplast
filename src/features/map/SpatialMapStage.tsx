@@ -8,6 +8,7 @@ import { CartagenaCanvasFallback } from './CartagenaCanvasFallback';
 import type { MapMarkerItem } from '@/types/domain';
 
 import { useMapCamera } from './MapCameraContext';
+import { usePageZoomed } from './MapExit';
 
 const MapLibreCartagena3D = lazy(() =>
   import('./MapLibreCartagena3D').then((m) => ({ default: m.MapLibreCartagena3D })),
@@ -41,6 +42,7 @@ export function SpatialMapStage({ allowOperations }: { allowOperations: boolean 
   } = useMapCamera();
 
   const isMobile = useIsMobile();
+  const pageZoomed = usePageZoomed();
   const isInteractive = allowOperations && stageMode === 'map';
   const showVeil = stageMode === 'veiled';
   const showLabels = isInteractive;
@@ -58,6 +60,7 @@ export function SpatialMapStage({ allowOperations }: { allowOperations: boolean 
         isInteractive ? 'pointer-events-auto' : 'pointer-events-none'
       }`}
       aria-hidden={!isInteractive}
+      inert={!isInteractive || pageZoomed}
     >
       {engine === 'maplibre' ? (
         <Suspense fallback={null}>

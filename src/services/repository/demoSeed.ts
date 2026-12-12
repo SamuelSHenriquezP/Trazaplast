@@ -63,7 +63,7 @@ export const DEMO_USERS: Record<UserRole, DemoUser> = {
     id: 'session-admin',
     displayName: 'Administrador',
     role: 'ADMINISTRADOR',
-    organizationName: 'Trazaplastic',
+    organizationName: 'Trazaplast',
     badgeText: 'Supervisa operaciones, IA y auditoría',
     isDemo: true,
   },

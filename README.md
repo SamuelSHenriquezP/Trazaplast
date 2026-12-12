@@ -1,10 +1,10 @@
-# Trazaplastic · Mercado y recuperación de plásticos en Cartagena
+# Trazaplast · Mercado y recuperación de plásticos en Cartagena
 
 **[Entrar a la demo sin cuenta](https://trazaplast-demo.web.app/dashboard)** · **[Analizar una foto con IA](https://trazaplast-demo.web.app/reportes)** · [Probar el mercado](https://trazaplast-demo.web.app/mercado) · [Ver el mapa](https://trazaplast-demo.web.app/mapa)
 
-[Portada de la presentación](https://trazaplast-demo.web.app/) · [Video de demostración](docs/Demo-Trazaplastic.mp4) · [Aplicación operativa con inicio de sesión](https://trazaplast.web.app/)
+[Portada de la presentación](https://trazaplast-demo.web.app/) · [Video de demostración](docs/Demo-Trazaplast.mp4) · [Aplicación operativa con inicio de sesión](https://trazaplast.web.app/)
 
-Trazaplastic conecta a quienes encuentran, recuperan y compran plástico en Cartagena de Indias. Un ciudadano puede reportar una acumulación con foto y ubicación. Un recolector puede consultar alertas y encontrar el centro de acopio. El centro publica materiales por kilogramo y las empresas envían pedidos. La plataforma también registra el recorrido de los lotes, las evidencias de entrega, los costos y las jornadas ambientales.
+Trazaplast conecta a quienes encuentran, recuperan y compran plástico en Cartagena de Indias. Un ciudadano puede reportar una acumulación con foto y ubicación. Un recolector puede consultar alertas y encontrar el centro de acopio. El centro publica materiales por kilogramo y las empresas envían pedidos. La plataforma también registra el recorrido de los lotes, las evidencias de entrega, los costos y las jornadas ambientales.
 
 ## Presentación para jurados
 
@@ -45,7 +45,7 @@ La presentación identifica el [punto histórico de Chambacú](https://www.esent
 
 ## Primeros pasos en la aplicación operativa
 
-1. Abre [Trazaplastic](https://trazaplast.web.app/), pulsa **Regístrate**, crea una contraseña de al menos ocho caracteres y verifica tu correo.
+1. Abre [Trazaplast](https://trazaplast.web.app/), pulsa **Regístrate**, crea una contraseña de al menos ocho caracteres y verifica tu correo.
 2. Inicia sesión. La cuenta comienza como ciudadano. En **Organizaciones** puedes solicitar una vinculación operativa y presentar los soportes.
 3. En **Cámara y reportes**, pulsa **Abrir cámara** y **Tomar foto**. Autoriza la ubicación si estás junto al material. También puedes elegir una imagen o indicar la ubicación manualmente.
 4. Autoriza el análisis y pulsa **Analizar foto**. Revisa los objetos señalados sobre la foto, el material sugerido y las advertencias. Confirma la ubicación antes de enviar.

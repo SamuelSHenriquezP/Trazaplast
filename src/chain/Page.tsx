@@ -309,7 +309,7 @@ async function pdf(rows: Entry[], root: Entry, demo: boolean) {
     }
   }
   doc.setTextColor('#14322F');
-  line('Trazaplastic  /  ' + (demo ? 'DEMOSTRACIÓN SIMULADA' : 'Informe de trazabilidad'), 17);
+  line('Trazaplast  /  ' + (demo ? 'DEMOSTRACIÓN SIMULADA' : 'Informe de trazabilidad'), 17);
   line(name(root), 14);
   if (root.parent) line('Origen · ' + root.parent);
   line('Registro de etapas documentadas. No certifica transformación ni composición.');
@@ -331,7 +331,7 @@ async function pdf(rows: Entry[], root: Entry, demo: boolean) {
     }
     if (e.data.gross) line('Neto documentado · ' + net(e.data) + ' kg');
   }
-  doc.save('trazaplastic-' + root.id + '.pdf');
+  doc.save('trazaplast-' + root.id + '.pdf');
 }
 function Metrics({ roots, title }: { roots: Entry[]; title: string }) {
   const { rows } = useChain();
@@ -497,7 +497,7 @@ export default function Page() {
       {header}
       {isPresentation && page === 'dashboard' && (
         <section className="record space-y-3">
-          <h2>Recorre Trazaplastic</h2>
+          <h2>Recorre Trazaplast</h2>
           <p>Prueba un pedido, responde desde el centro y ubica el acopio. Los datos son ficticios y se reinician al recargar la página.</p>
           <div className="flex flex-wrap gap-x-6 gap-y-3">
             <Link to="/mercado">Mercado y pedidos <ArrowRight size={16} /></Link>
