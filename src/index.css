@@ -250,6 +250,11 @@
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
 
+.tp-map-close .tp-map-pin:not([data-kind="collection"])[aria-pressed="false"] .tp-map-pin-pill,
+.tp-map-close .tp-map-pin .tp-pulse-ring {
+  display: none;
+}
+
 .tp-map-pin-orb {
   transition: filter 160ms ease, box-shadow 160ms ease;
 }

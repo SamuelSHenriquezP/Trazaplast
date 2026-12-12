@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
+import { loadMapSources } from './cartagenaSources';
 import { collectionRoute } from './collectionRoute';
 import { AnimatePresence, motion } from 'motion/react';
 import { useIsMobile } from '@/hooks/useMediaQuery';
@@ -10,9 +11,10 @@ import type { MapMarkerItem } from '@/types/domain';
 import { useMapCamera } from './MapCameraContext';
 import { usePageZoomed } from './MapExit';
 
-const MapLibreCartagena3D = lazy(() =>
-  import('./MapLibreCartagena3D').then((m) => ({ default: m.MapLibreCartagena3D })),
-);
+const MapLibreCartagena3D = lazy(() => {
+  void loadMapSources().catch(() => { /* El motor reintenta al montarse. */ });
+  return import('./MapLibreCartagena3D').then((m) => ({ default: m.MapLibreCartagena3D }));
+});
 const NO_MARKERS: MapMarkerItem[] = [];
 
 /**

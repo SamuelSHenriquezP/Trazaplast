@@ -1,3 +1,4 @@
+import { loadZones } from './cartagenaSources';
 import { useEffect, useState } from 'react';
 import type { TerritorialZone } from '@/types/domain';
 
@@ -20,18 +21,6 @@ export interface LocalCartagenaDataset {
   known: number;
 }
 
-interface GeoJsonFeature<P> {
-  type: 'Feature';
-  id?: string | number;
-  properties: P;
-  geometry: unknown;
-}
-
-interface GeoJsonCollection<P> {
-  type: 'FeatureCollection';
-  features: Array<GeoJsonFeature<P>>;
-}
-
 export function useCartagenaGeoData() {
   const [zones, setZones] = useState<TerritorialZone[]>([]);
   const [attribution, setAttribution] = useState<OsmAttribution>({
@@ -48,17 +37,13 @@ export function useCartagenaGeoData() {
 
     async function load() {
       try {
-        const [zonesRes, attrRes] = await Promise.all([
-          fetch('/data/cartagena-zones.geojson'),
+        const [collection, attrRes] = await Promise.all([
+          loadZones(),
           fetch('/data/attribution.json'),
         ]);
         if (!active) return;
 
-        if (zonesRes.ok) {
-          const collection =
-            (await zonesRes.json()) as GeoJsonCollection<TerritorialZone>;
-          setZones(collection.features.map((f) => f.properties));
-        }
+        setZones(collection.features.map((f) => f.properties));
         if (attrRes.ok) {
           const attr = (await attrRes.json()) as OsmAttribution;
           setAttribution(attr);

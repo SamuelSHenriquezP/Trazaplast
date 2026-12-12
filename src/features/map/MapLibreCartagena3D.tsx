@@ -19,6 +19,7 @@ import { toLocal, toLonLat } from '@/lib/geoProjection';
 import { CAMERA_MOTION, DURATION, cameraMs } from '@/lib/motion';
 import type { Coordinates, MapMarkerItem, TerritorialZone } from '@/types/domain';
 import type { CameraPose, MapCameraController, MapLibreEngineProps } from './mapController';
+import { layerFilter, loadMapSources } from './cartagenaSources';
 import { collectionRoute } from './collectionRoute';
 import {
   LANDING_CAMERA,
@@ -45,15 +46,6 @@ setWorkerUrl(maplibreWorkerUrl);
 export type { MapCameraController } from './mapController';
 
 type GeoJsonData = GeoJSONSourceSpecification['data'];
-
-interface OfflineGeoDataBundle {
-  land: GeoJsonData;
-  parks: GeoJsonData;
-  water: GeoJsonData;
-  roads: GeoJsonData;
-  buildings: GeoJsonData;
-  zones: GeoJsonData;
-}
 
 const EMPTY: GeoJsonData = { type: 'FeatureCollection', features: [] };
 const MIN_ZOOM = 11.2;
@@ -87,45 +79,12 @@ function buildFocusRingsGeoJson(coords: Coordinates | null, color: string): GeoJ
   return { type: 'FeatureCollection', features };
 }
 
-function buildMarkersGeoJson(
-  markers: MapMarkerItem[],
-  selectedMarkerId: string | null,
-  draftCoords: Coordinates | null,
-): GeoJsonData {
-  const features: Array<{
-    type: 'Feature';
-    properties: { id: string; color: string; stroke: string; isSelected: boolean; isDraft: boolean };
-    geometry: { type: 'Point'; coordinates: [number, number] };
-  }> = markers.map((m) => {
-    const visual = markerVisual(m);
-    return {
-      type: 'Feature',
-      properties: {
-        id: m.id,
-        color: visual.fill,
-        stroke: visual.stroke,
-        isSelected: m.id === selectedMarkerId,
-        isDraft: false,
-      },
-      geometry: { type: 'Point', coordinates: [m.coords.lon, m.coords.lat] },
-    };
-  });
-
-  if (draftCoords) {
-    features.push({
-      type: 'Feature',
-      properties: {
-        id: '__draft__',
-        color: '#397D9B',
-        stroke: '#FFFFFF',
-        isSelected: true,
-        isDraft: true,
-      },
-      geometry: { type: 'Point', coordinates: [draftCoords.lon, draftCoords.lat] },
-    });
-  }
-
-  return { type: 'FeatureCollection', features };
+function draftPoint(coords: Coordinates): GeoJsonData {
+  return {
+    type: 'Feature',
+    properties: { id: '__draft__', color: '#397D9B', stroke: '#FFFFFF', isSelected: true, isDraft: true },
+    geometry: { type: 'Point', coordinates: [coords.lon, coords.lat] },
+  };
 }
 
 const ZONE_COLOR_EXPR = [
@@ -140,7 +99,12 @@ const ZONE_COLOR_EXPR = [
   '#14322F',
 ] as const;
 
-function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification {
+function setVisible(map: MapLibreMap, layer: string, visible: boolean) {
+  const next = visible ? 'visible' : 'none';
+  if (map.getLayoutProperty(layer, 'visibility') !== next) map.setLayoutProperty(layer, 'visibility', next);
+}
+
+function buildCoastalDayStyle(base: GeoJsonData, zones: GeoJsonData): StyleSpecification {
   return {
     version: 8,
     name: 'Trazaplast Cartagena 3D · costero realista offline',
@@ -159,12 +123,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       position: [1.3, 210, 32],
     },
     sources: {
-      land: { type: 'geojson', data: bundle.land },
-      parks: { type: 'geojson', data: bundle.parks },
-      water: { type: 'geojson', data: bundle.water },
-      roads: { type: 'geojson', data: bundle.roads },
-      buildings: { type: 'geojson', data: bundle.buildings },
-      zones: { type: 'geojson', data: bundle.zones },
+      base: { type: 'geojson', data: base },
+      zones: { type: 'geojson', data: zones },
       links: { type: 'geojson', data: EMPTY },
       route: { type: 'geojson', data: EMPTY },
       focusRings: { type: 'geojson', data: EMPTY },
@@ -180,7 +140,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'land-reef-outer',
         type: 'line',
-        source: 'land',
+        source: 'base',
+        filter: layerFilter('land'),
         paint: {
           'line-color': MAP_COLORS.reefOuter,
           'line-opacity': 0.46,
@@ -191,7 +152,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'land-reef-mid',
         type: 'line',
-        source: 'land',
+        source: 'base',
+        filter: layerFilter('land'),
         paint: {
           'line-color': MAP_COLORS.reefMid,
           'line-opacity': 0.5,
@@ -202,7 +164,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'land-coast-foam',
         type: 'line',
-        source: 'land',
+        source: 'base',
+        filter: layerFilter('land'),
         paint: {
           'line-color': MAP_COLORS.coastFoam,
           'line-opacity': 0.56,
@@ -213,7 +176,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'land-fill',
         type: 'fill',
-        source: 'land',
+        source: 'base',
+        filter: layerFilter('land'),
         paint: {
           'fill-color': MAP_COLORS.land,
           'fill-outline-color': MAP_COLORS.landOutline,
@@ -223,8 +187,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'beaches-wet-sand',
         type: 'line',
-        source: 'parks',
-        filter: ['==', ['get', 'kind'], 1],
+        source: 'base',
+        filter: ['all', layerFilter('parks'), ['==', ['get', 'kind'], 1]],
         paint: {
           'line-color': MAP_COLORS.beachWet,
           'line-opacity': 0.72,
@@ -235,8 +199,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'beaches-dry-sand',
         type: 'fill',
-        source: 'parks',
-        filter: ['==', ['get', 'kind'], 1],
+        source: 'base',
+        filter: ['all', layerFilter('parks'), ['==', ['get', 'kind'], 1]],
         paint: {
           'fill-color': MAP_COLORS.beach,
           'fill-outline-color': MAP_COLORS.beachEdge,
@@ -246,8 +210,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'beaches-surf-foam',
         type: 'line',
-        source: 'parks',
-        filter: ['==', ['get', 'kind'], 1],
+        source: 'base',
+        filter: ['all', layerFilter('parks'), ['==', ['get', 'kind'], 1]],
         paint: {
           'line-color': '#eefaf8',
           'line-opacity': 0.55,
@@ -259,8 +223,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'parks-fill',
         type: 'fill',
-        source: 'parks',
-        filter: ['==', ['get', 'kind'], 0],
+        source: 'base',
+        filter: ['all', layerFilter('parks'), ['==', ['get', 'kind'], 0]],
         paint: {
           'fill-color': MAP_COLORS.park,
           'fill-outline-color': MAP_COLORS.parkOutline,
@@ -271,7 +235,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'water-shore',
         type: 'line',
-        source: 'water',
+        source: 'base',
+        filter: layerFilter('water'),
         paint: {
           'line-color': MAP_COLORS.reefMid,
           'line-opacity': 0.48,
@@ -282,7 +247,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'water-fill',
         type: 'fill',
-        source: 'water',
+        source: 'base',
+        filter: layerFilter('water'),
         paint: {
           'fill-color': MAP_COLORS.sea,
           'fill-outline-color': '#62bac5',
@@ -292,6 +258,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         id: 'zones-fill',
         type: 'fill',
         source: 'zones',
+        layout: { visibility: 'none' },
         paint: {
           'fill-color': ZONE_COLOR_EXPR as unknown as string,
           'fill-opacity': 0.05,
@@ -301,6 +268,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         id: 'zones-outline',
         type: 'line',
         source: 'zones',
+        layout: { visibility: 'none' },
         paint: {
           'line-color': ZONE_COLOR_EXPR as unknown as string,
           'line-opacity': 0.65,
@@ -312,8 +280,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'roads-local',
         type: 'line',
-        source: 'roads',
-        filter: ['==', ['get', 'tier'], 0],
+        source: 'base',
+        filter: ['all', layerFilter('roads'), ['==', ['get', 'tier'], 0]],
         minzoom: 13.5,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
@@ -324,8 +292,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'roads-secondary-casing',
         type: 'line',
-        source: 'roads',
-        filter: ['==', ['get', 'tier'], 1],
+        source: 'base',
+        filter: ['all', layerFilter('roads'), ['==', ['get', 'tier'], 1]],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': MAP_COLORS.roadDarkCasing,
@@ -335,8 +303,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'roads-secondary',
         type: 'line',
-        source: 'roads',
-        filter: ['==', ['get', 'tier'], 1],
+        source: 'base',
+        filter: ['all', layerFilter('roads'), ['==', ['get', 'tier'], 1]],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': MAP_COLORS.roadCasing,
@@ -346,8 +314,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'roads-primary-casing',
         type: 'line',
-        source: 'roads',
-        filter: ['==', ['get', 'tier'], 2],
+        source: 'base',
+        filter: ['all', layerFilter('roads'), ['==', ['get', 'tier'], 2]],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': MAP_COLORS.roadDarkCasing,
@@ -357,8 +325,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'roads-primary',
         type: 'line',
-        source: 'roads',
-        filter: ['==', ['get', 'tier'], 2],
+        source: 'base',
+        filter: ['all', layerFilter('roads'), ['==', ['get', 'tier'], 2]],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': MAP_COLORS.roadFill,
@@ -369,7 +337,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'buildings-ao-shadow',
         type: 'fill',
-        source: 'buildings',
+        source: 'base',
+        filter: layerFilter('buildings'),
         minzoom: 12.6,
         paint: {
           'fill-color': MAP_COLORS.buildingShadow,
@@ -382,7 +351,8 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
       {
         id: 'buildings-3d',
         type: 'fill-extrusion',
-        source: 'buildings',
+        source: 'base',
+        filter: layerFilter('buildings'),
         paint: {
           'fill-extrusion-height': ['get', 'height'],
           'fill-extrusion-base': 0,
@@ -411,6 +381,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         id: 'focus-rings-line',
         type: 'line',
         source: 'focusRings',
+        layout: { visibility: 'none' },
         paint: {
           'line-color': ['get', 'color'],
           'line-width': ['match', ['get', 'ringIndex'], 0, 2.4, 1, 1.5, 1],
@@ -422,7 +393,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         id: 'links-line',
         type: 'line',
         source: 'links',
-        layout: { 'line-cap': 'round' },
+        layout: { visibility: 'none', 'line-cap': 'round' },
         paint: {
           'line-color': MARKER_COLORS.buyer,
           'line-width': 1.6,
@@ -435,7 +406,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         id: 'route-glow',
         type: 'line',
         source: 'route',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': [
             'case',
@@ -453,7 +424,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         type: 'line',
         source: 'route',
         filter: ['==', ['get', 'kind'], 'illustrative'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': ['case', ['==', ['get', 'pickup'], true], '#FFE390', MARKER_COLORS.buyer],
           'line-width': 3,
@@ -466,7 +437,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         type: 'line',
         source: 'route',
         filter: ['==', ['get', 'kind'], 'real'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': MARKER_COLORS.recovery,
           'line-width': 3.2,
@@ -477,6 +448,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         id: 'points-halo',
         type: 'circle',
         source: 'points',
+        layout: { visibility: 'none' },
         paint: {
           'circle-color': ['get', 'color'],
           'circle-opacity': ['case', ['get', 'isSelected'], 0.28, 0.18],
@@ -497,6 +469,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
         id: 'points-core',
         type: 'circle',
         source: 'points',
+        layout: { visibility: 'none' },
         paint: {
           'circle-color': ['get', 'color'],
           'circle-radius': [
@@ -518,7 +491,7 @@ function buildCoastalDayStyle(bundle: OfflineGeoDataBundle): StyleSpecification 
   };
 }
 
-type RouteTarget = { from: [number, number]; to: [number, number]; real: boolean } | null;
+type RouteTarget = { from: [number, number]; to: [number, number]; real: boolean; pickup: boolean } | null;
 
 function resolveRoute(
   markers: MapMarkerItem[],
@@ -528,7 +501,7 @@ function resolveRoute(
   if (route) return {
     from: [route.pickup.coords.lon, route.pickup.coords.lat],
     to: [route.center.coords.lon, route.center.coords.lat],
-    real: false,
+    real: false, pickup: true,
   };
   const selected = markers.find((m) => m.id === selectedMarkerId);
   if (!selected || selected.entityKind !== 'opportunity' || !selected.linkedBuyerId) return null;
@@ -539,7 +512,7 @@ function resolveRoute(
   return {
     from: [selected.coords.lon, selected.coords.lat],
     to: [buyer.coords.lon, buyer.coords.lat],
-    real: isRealRoute(selected),
+    real: isRealRoute(selected), pickup: false,
   };
 }
 
@@ -565,7 +538,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
   ) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<MapLibreMap | null>(null);
-    const markerRefs = useRef<Map<string, MapLibreMarker>>(new Map());
+    const markerRefs = useRef(new Map<string, { pin: MapLibreMarker; view: string }>());
     const draftMarkerRef = useRef<MapLibreMarker | null>(null);
     const zoneLabelRefs = useRef<MapLibreMarker[]>([]);
     const paddingRef = useRef<StagePadding>({ ...ZERO_PADDING });
@@ -599,7 +572,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
     } | null>(null);
     const routeAnimRef = useRef<{ raf: number; timer: number }>({ raf: 0, timer: 0 });
     const [mapReady, setMapReady] = useState(false);
-    const [pinLabelsVisible, setPinLabelsVisible] = useState<boolean>(OVERVIEW_CAMERA.zoom < 16.2);
+
 
     const onSelectMarkerRef = useRef(onSelectMarker);
     const onSelectZoneIdRef = useRef(onSelectZoneId);
@@ -628,31 +601,19 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
       const handleContextLost = () => onWebGLFailedRef.current();
       const drift = driftRef.current;
       const routeAnim = routeAnimRef.current;
+      let loadWatchdog: number | undefined;
 
       async function initMap() {
         if (!containerRef.current) return;
 
         try {
-          const [land, parks, water, roads, buildings, zones] = await Promise.all([
-            fetch('/data/cartagena-land.geojson').then((r) => r.json() as Promise<GeoJsonData>),
-            fetch('/data/cartagena-parks.geojson').then((r) => r.json() as Promise<GeoJsonData>),
-            fetch('/data/cartagena-water.geojson').then((r) => r.json() as Promise<GeoJsonData>),
-            fetch('/data/cartagena-roads.geojson').then((r) => r.json() as Promise<GeoJsonData>),
-            fetch('/data/cartagena-buildings.geojson').then(
-              (r) => r.json() as Promise<GeoJsonData>,
-            ),
-            fetch('/data/cartagena-zones.geojson').then((r) => r.json() as Promise<GeoJsonData>),
-          ]);
-
+          const [base, zones] = await loadMapSources();
           if (cancelled || !containerRef.current) return;
 
           map = new MapLibreMap({
             container: containerRef.current,
-            style: buildCoastalDayStyle({ land, parks, water, roads, buildings, zones }),
-            center: LANDING_CAMERA.center,
-            zoom: LANDING_CAMERA.zoom,
-            pitch: LANDING_CAMERA.pitch,
-            bearing: LANDING_CAMERA.bearing,
+            style: buildCoastalDayStyle(base, zones),
+            ...(showLabelsRef.current ? OVERVIEW_CAMERA : LANDING_CAMERA),
             minZoom: MIN_ZOOM,
             maxZoom: MAX_ZOOM,
             maxPitch: 68,
@@ -668,7 +629,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
           mapRef.current = map;
 
           let loaded = false;
-          const loadWatchdog = window.setTimeout(() => {
+          loadWatchdog = window.setTimeout(() => {
             if (!cancelled && !loaded) onWebGLFailedRef.current();
           }, 8000);
 
@@ -703,16 +664,15 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
             }
 
             setMapReady(true);
-            setPinLabelsVisible(map.getZoom() < 16.2);
+            updateLabelDensity();
             onModeChangeRef.current(map.getPitch() > 8);
             onReadyRef.current();
           });
 
-          map.on('zoom', () => {
-            if (!map) return;
-            const visible = map.getZoom() < 16.2;
-            setPinLabelsVisible((prev) => (prev === visible ? prev : visible));
-          });
+          function updateLabelDensity() {
+            if (map) map.getContainer().classList.toggle('tp-map-close', map.getZoom() >= 16.2);
+          }
+          map.on('zoom', updateLabelDensity);
 
           map.on('pitchend', () => {
             if (map) onModeChangeRef.current(map.getPitch() > 8);
@@ -777,12 +737,13 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
 
       return () => {
         cancelled = true;
+        window.clearTimeout(loadWatchdog);
         setMapReady(false);
         cancelAnimationFrame(drift.raf);
         cancelAnimationFrame(routeAnim.raf);
         window.clearTimeout(routeAnim.timer);
         if (canvas) canvas.removeEventListener('webglcontextlost', handleContextLost);
-        for (const m of markerRefs.current.values()) m.remove();
+        for (const { pin } of markerRefs.current.values()) pin.remove();
         markerRefs.current.clear();
         draftMarkerRef.current?.remove();
         draftMarkerRef.current = null;
@@ -815,9 +776,16 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
           ? null
           : (['==', ['get', 'zoneCategory'], activeCategory] as FilterSpecification);
 
+      for (const id of ['zones-fill', 'zones-outline']) {
+        setVisible(map, id, showLabels);
+        if (showLabels) map.setFilter(id, categoryFilter);
+      }
+    }, [activeCategory, showLabels, mapReady]);
+
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || !mapReady || !showLabels) return;
       if (map.getLayer('zones-fill')) {
-        map.setLayoutProperty('zones-fill', 'visibility', showLabels ? 'visible' : 'none');
-        map.setFilter('zones-fill', categoryFilter);
         map.setPaintProperty('zones-fill', 'fill-opacity', [
           'case',
           ['==', ['get', 'id'], selectedZoneId ?? ''],
@@ -826,8 +794,6 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
         ]);
       }
       if (map.getLayer('zones-outline')) {
-        map.setLayoutProperty('zones-outline', 'visibility', showLabels ? 'visible' : 'none');
-        map.setFilter('zones-outline', categoryFilter);
         map.setPaintProperty('zones-outline', 'line-width', [
           'case',
           ['==', ['get', 'id'], selectedZoneId ?? ''],
@@ -835,27 +801,20 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
           1.2,
         ]);
       }
-      // En /mapa los puntos se renderizan como pines estilo ReLoop; los círculos WebGL quedan para el pin borrador
-      const pointLayerFilter: FilterSpecification | null = showLabels
-        ? ['==', ['get', 'isDraft'], true]
-        : null;
-      if (map.getLayer('points-halo')) {
-        map.setLayoutProperty('points-halo', 'visibility', showLabels ? 'visible' : 'none');
-        map.setFilter('points-halo', pointLayerFilter);
-      }
-      if (map.getLayer('points-core')) {
-        map.setLayoutProperty('points-core', 'visibility', showLabels ? 'visible' : 'none');
-        map.setFilter('points-core', pointLayerFilter);
-      }
     }, [activeCategory, selectedZoneId, showLabels, mapReady]);
 
-    // Puntos exactos sobre el terreno
+    // Los marcadores operativos son botones. Solo el borrador necesita círculos WebGL.
     useEffect(() => {
       const map = mapRef.current;
       if (!map || !mapReady) return;
-      const source = map.getSource('points') as GeoJSONSource | undefined;
-      source?.setData(buildMarkersGeoJson(markers, selectedMarkerId, draftCoords));
-    }, [markers, selectedMarkerId, draftCoords, mapReady]);
+      const visible = showLabels && draftCoords !== null;
+      setVisible(map, 'points-halo', visible);
+      setVisible(map, 'points-core', visible);
+      if (visible) {
+        const source = map.getSource('points') as GeoJSONSource;
+        source.setData(draftPoint(draftCoords));
+      }
+    }, [draftCoords, showLabels, mapReady]);
 
     // Anillo de enfoque
     useEffect(() => {
@@ -864,14 +823,10 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
       const source = map.getSource('focusRings') as GeoJSONSource | undefined;
       if (!source) return;
 
-      if (draftCoords) {
-        source.setData(buildFocusRingsGeoJson(draftCoords, '#397D9B'));
-        return;
-      }
       const selected = markers.find((m) => m.id === selectedMarkerId);
-      source.setData(
-        selected ? buildFocusRingsGeoJson(selected.coords, ringColorFor(selected)) : EMPTY,
-      );
+      setVisible(map, 'focus-rings-line', Boolean(draftCoords || selected));
+      if (draftCoords) source.setData(buildFocusRingsGeoJson(draftCoords, '#397D9B'));
+      else if (selected) source.setData(buildFocusRingsGeoJson(selected.coords, ringColorFor(selected)));
     }, [draftCoords, markers, selectedMarkerId, mapReady]);
 
     // Conexiones Bézier ilustrativas hacia compradores
@@ -882,7 +837,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
       if (!source) return;
 
       if (!showLinks) {
-        source.setData(EMPTY);
+        setVisible(map, 'links-line', false);
         return;
       }
 
@@ -910,7 +865,8 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
         })
         .filter((f): f is NonNullable<typeof f> => f !== null);
 
-      source.setData({ type: 'FeatureCollection', features });
+      setVisible(map, 'links-line', features.length > 0);
+      if (features.length) source.setData({ type: 'FeatureCollection', features });
     }, [markers, showLinks, mapReady]);
 
     // Trazado progresivo de la ruta Bézier de la selección
@@ -925,25 +881,24 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
       window.clearTimeout(anim.timer);
 
       const target = resolveRoute(markers, selectedMarkerId);
-      if (!target) {
-        source.setData(EMPTY);
-        return;
-      }
+      setVisible(map, 'route-glow', Boolean(target));
+      setVisible(map, 'route-real', target?.real === true);
+      setVisible(map, 'route-illustrative', target?.real === false);
+      if (!target) return;
 
       const arc = bezierArc(target.from, target.to, 64);
       const kind = target.real ? 'real' : 'illustrative';
+      let lastCount = 0;
       const draw = (progress: number) => {
         const count = Math.max(2, Math.round(progress * (arc.length - 1)) + 1);
-        source.setData({
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              properties: { kind, pickup: Boolean(collectionRoute(markers, selectedMarkerId)) },
-              geometry: { type: 'LineString', coordinates: arc.slice(0, count) },
-            },
-          ],
-        });
+        if (count === lastCount) return;
+        const geometry = { type: 'LineString' as const, coordinates: arc.slice(0, count) };
+        if (!lastCount) {
+          source.setData({ type: 'Feature', id: 1, properties: { kind, pickup: target.pickup }, geometry });
+        } else {
+          source.updateData({ update: [{ id: 1, newGeometry: geometry }] });
+        }
+        lastCount = count;
       };
 
       if (cameraMs(1) === 0) {
@@ -1027,8 +982,12 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
       const map = mapRef.current;
       if (!map || !mapReady) return;
 
-      for (const m of markerRefs.current.values()) m.remove();
-      markerRefs.current.clear();
+      const visibleIds = new Set(showLabels ? markers.map((item) => item.id) : []);
+      for (const [id, { pin }] of markerRefs.current) {
+        if (visibleIds.has(id)) continue;
+        pin.remove();
+        markerRefs.current.delete(id);
+      }
 
       if (!showLabels) return;
 
@@ -1040,44 +999,53 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
         const subStatus = markerShortStatus(item);
         const activeOpp = isActiveOpportunity(item);
 
-        const btn = document.createElement('button');
-        btn.type = 'button';
+        const current = markerRefs.current.get(item.id);
+        const view = JSON.stringify([item.title, item.shortLabel, item.entityKind, item.status,
+          visual.fill, visual.dashed, glyph, subStatus, activeOpp, isSelected]);
+        if (current) {
+          const coords = current.pin.getLngLat();
+          if (coords.lng !== item.coords.lon || coords.lat !== item.coords.lat)
+            current.pin.setLngLat([item.coords.lon, item.coords.lat]);
+          if (current.view === view) continue;
+        }
+        const btn = current?.pin.getElement() ?? document.createElement('button');
+        btn.replaceChildren();
+        btn.setAttribute('type', 'button');
         btn.setAttribute('aria-label', `${item.title} — ${statusMeta.label}`);
         btn.setAttribute('aria-pressed', String(isSelected));
         // Jamás aplicar transform/scale al nodo raíz de MapLibreMarker (choca con el translate de MapLibre y provoca temblor)
-        btn.className =
+        btn.dataset.kind = item.entityKind;
+        if (!current) btn.className =
           'tp-map-pin group flex cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0 whitespace-nowrap select-none';
         btn.style.zIndex = isSelected ? '20' : item.entityKind === 'collection' ? '15' : '10';
 
-        if (pinLabelsVisible || isSelected || item.entityKind === 'collection') {
-          const pill = document.createElement('span');
-          pill.className =
-            'tp-map-pin-pill pointer-events-none block rounded-[8px] px-2.5 py-1 text-left text-[10px] leading-tight font-medium';
-          pill.style.backgroundColor = 'rgba(12, 30, 39, 0.94)';
-          pill.style.color = '#e3f1f0';
-          pill.style.border = `1px ${visual.dashed ? 'dashed' : 'solid'} ${isSelected ? visual.fill : `${visual.fill}b0`}`;
-          pill.style.boxShadow = isSelected
-            ? `inset 0 1px 0 rgba(255,255,255,0.16), 0 0 0 1px ${visual.fill}, 0 6px 18px rgba(5, 19, 27, 0.62)`
-            : 'inset 0 1px 0 rgba(255,255,255,0.12), 0 4px 14px rgba(5, 19, 27, 0.52)';
+        const pill = document.createElement('span');
+        pill.className =
+          'tp-map-pin-pill pointer-events-none block rounded-[8px] px-2.5 py-1 text-left text-[10px] leading-tight font-medium';
+        pill.style.backgroundColor = 'rgba(12, 30, 39, 0.94)';
+        pill.style.color = '#e3f1f0';
+        pill.style.border = `1px ${visual.dashed ? 'dashed' : 'solid'} ${isSelected ? visual.fill : `${visual.fill}b0`}`;
+        pill.style.boxShadow = isSelected
+          ? `inset 0 1px 0 rgba(255,255,255,0.16), 0 0 0 1px ${visual.fill}, 0 6px 18px rgba(5, 19, 27, 0.62)`
+          : 'inset 0 1px 0 rgba(255,255,255,0.12), 0 4px 14px rgba(5, 19, 27, 0.52)';
 
-          const titleSpan = document.createElement('span');
-          titleSpan.className = 'block font-medium text-[#e3f1f0]';
-          titleSpan.textContent = item.shortLabel;
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'block font-medium text-[#e3f1f0]';
+        titleSpan.textContent = item.shortLabel;
 
-          const subSpan = document.createElement('span');
-          subSpan.className = 'mt-0.5 block text-[9.5px] font-medium';
-          subSpan.style.color = visual.fill;
-          subSpan.textContent = subStatus;
+        const subSpan = document.createElement('span');
+        subSpan.className = 'mt-0.5 block text-[9.5px] font-medium';
+        subSpan.style.color = visual.fill;
+        subSpan.textContent = subStatus;
 
-          pill.appendChild(titleSpan);
-          pill.appendChild(subSpan);
-          btn.appendChild(pill);
-        }
+        pill.appendChild(titleSpan);
+        pill.appendChild(subSpan);
+        btn.appendChild(pill);
 
         const orbWrap = document.createElement('span');
         orbWrap.className = 'pointer-events-none relative grid h-6 w-6 place-items-center';
 
-        if (activeOpp && pinLabelsVisible) {
+        if (activeOpp) {
           const ring = document.createElement('span');
           ring.className = 'tp-pulse-ring';
           ring.style.setProperty('--tp-pulse-color', visual.fill);
@@ -1095,17 +1063,23 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
         orbWrap.appendChild(orb);
         btn.appendChild(orbWrap);
 
+        if (current) {
+          current.view = view;
+          continue;
+        }
+        const id = item.id;
         btn.addEventListener('click', (ev) => {
           ev.stopPropagation();
-          onSelectMarkerRef.current(item);
+          const latest = markersRef.current.find((marker) => marker.id === id);
+          if (latest) onSelectMarkerRef.current(latest);
         });
 
-        const marker = new MapLibreMarker({ element: btn, anchor: 'bottom' })
+        const pin = new MapLibreMarker({ element: btn, anchor: 'bottom' })
           .setLngLat([item.coords.lon, item.coords.lat])
           .addTo(map);
-        markerRefs.current.set(item.id, marker);
+        markerRefs.current.set(id, { pin, view });
       }
-    }, [markers, selectedMarkerId, pinLabelsVisible, showLabels, mapReady]);
+    }, [markers, selectedMarkerId, showLabels, mapReady]);
 
     useImperativeHandle(
       ref,
