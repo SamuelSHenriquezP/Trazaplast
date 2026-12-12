@@ -191,7 +191,6 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
 export function LandingPage() {
   const navigate = useNavigate();
   const { authProfile } = useDemoRepository();
-  const isDemo = isPresentation || import.meta.env.MODE === 'demo';
   const { applyStage, attribution, zones, selectZone, flyToPose, ready } = useMapCamera();
   const isMobile = useIsMobile();
   const reduced = useReducedMotion();
@@ -498,16 +497,6 @@ export function LandingPage() {
                 style={isMobile || reduced ? undefined : { y: heroCopyY, opacity: heroCopyOpacity }}
                 className="max-w-lg lg:col-span-6"
               >
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.45, ease: EASE_EDITORIAL }}
-                  className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/16 bg-[#0c222c]/72 px-3.5 py-1.5 text-[11px] font-medium tracking-[0.06em] text-tp-ice/90 uppercase backdrop-blur-md"
-                >
-                  <span className="h-2 w-2 rounded-full bg-[#68F2A3] shadow-[0_0_8px_#68F2A3]" />
-                  Cartagena de Indias{isDemo && ' · Demostración'}
-                </motion.div>
-
                 <TextReveal
                   as="h1"
                   className="font-display text-[clamp(2rem,3.8vw,3.5rem)] leading-[1.03] font-bold tracking-[-0.035em] text-white"
