@@ -1,0 +1,154 @@
+/* Ritmo compartido. Las entradas corren al montar, sin bloquear la interacción. */
+:root {
+  --tp-arrive: cubic-bezier(.22, 1, .36, 1);
+  --tp-change: cubic-bezier(.35, 0, .18, 1);
+  --tp-feedback: 150ms;
+  --tp-panel: 240ms;
+}
+body:has(.tp-dialog[open]) { overflow: hidden }
+
+@keyframes tp-enter {
+  from { opacity: 0; translate: 0 var(--tp-distance, 9px) }
+}
+@keyframes tp-fade { from { opacity: 0 } }
+@keyframes tp-dismiss { to { opacity: 0 } }
+@keyframes tp-focus {
+  from { opacity: .35; scale: .88 }
+  70% { scale: 1.025 }
+}
+@keyframes tp-fill { from { scale: 0 1 } }
+@keyframes tp-open {
+  from { height: 0; opacity: 0 }
+  to { height: var(--radix-accordion-content-height); opacity: 1 }
+}
+@keyframes tp-close {
+  from { height: var(--radix-accordion-content-height); opacity: 1 }
+  to { height: 0; opacity: 0 }
+}
+@keyframes tp-sheet-out { to { translate: var(--sheet-x, 40px) var(--sheet-y, 0); opacity: 0 } }
+@keyframes tp-sheet {
+  from { translate: var(--sheet-x, 40px) var(--sheet-y, 0); opacity: 0 }
+}
+@keyframes tp-auth-login { from { opacity: .4; translate: -6px 0 } }
+@keyframes tp-auth-register { from { opacity: .4; translate: 6px 0 } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* No se transforma el contenedor de la ruta. El mapa y las barras conservan su anclaje. */
+  .route-pending { animation: tp-fade 140ms ease 160ms backwards }
+  .chain-title, .market > header, .access-page > section > div, .access-panel,
+  .registry-stats, .chain > .member-info, .chain > .registry-empty, .chain > .lot-source,
+  .market-center, .market > section, .passport-layout, .lab-results,
+  .operation-list .chain-entry, .report-log, .scan-options, .map-tools + .flex {
+    animation: tp-enter var(--tp-panel) var(--tp-arrive) backwards;
+  }
+  .chain-title, .market > header { --tp-distance: 5px }
+  .map-tools [aria-expanded=true] .lucide-chevron-down { rotate: 180deg }
+  .map-tools button .lucide-chevron-down { transition: rotate 180ms var(--tp-arrive) }
+  .map-tools + .flex { --tp-distance: -6px }
+  .filters-reveal {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 200ms var(--tp-change), opacity 160ms ease, margin-bottom 200ms var(--tp-change);
+  }
+  .filters-reveal > div { min-height: 0; overflow: clip }
+  .filters-reveal[inert] { grid-template-rows: 0fr; opacity: 0; margin-bottom: 0 }
+  .filters-reveal:not([inert]) > div { overflow-clip-margin: 5px }
+  .map-inspector > button[aria-expanded] span { transition: width 180ms var(--tp-arrive), background-color 180ms }
+  .map-inspector > button[aria-expanded=true] span { width: 3.5rem; background: #82b8b2 }
+  .access-panel { animation-duration: 320ms }
+  .stat-grid .stat, .overview-grid > section, .market-products > .market-item:nth-child(-n+6),
+  .lab-cases > button:nth-child(-n+6), .passport-steps > li:nth-child(-n+6), .operation-list > div:nth-child(-n+4),
+  .chain > .space-y-4 > div:nth-child(-n+4) > .chain-entry {
+    animation: tp-enter 300ms var(--tp-arrive) var(--tp-delay, 0ms) backwards;
+  }
+  :is(.stat-grid, .market-products, .lab-cases, .passport-steps, .operation-list) > :nth-child(2) { --tp-delay: 32ms }
+  :is(.stat-grid, .market-products, .lab-cases, .passport-steps, .operation-list) > :nth-child(3) { --tp-delay: 64ms }
+  :is(.stat-grid, .market-products, .lab-cases, .passport-steps, .operation-list) > :nth-child(n+4) { --tp-delay: 96ms }
+  .overview-grid > section:first-child { --tp-delay: 80ms }
+  .overview-grid > section + section { --tp-delay: 115ms }
+
+  /* Las cifras son legibles durante la transición. Las barras comparten curva y duración. */
+  .flow-track i { transition: transform 380ms var(--tp-change) }
+  .flow-track i, .passport-progress [data-complete=true] {
+    transform-origin: left;
+    animation: tp-fill 440ms var(--tp-arrive) 100ms backwards;
+  }
+  .share-donut { animation: tp-focus 350ms var(--tp-arrive) backwards }
+  .flow-tip, .rail-tooltip { animation: tp-fade 130ms ease-out }
+  .operation-row > svg, .chain-history summary > svg:last-child,
+  .breakdown summary svg, .history-event button > svg {
+    transition: transform 210ms var(--tp-arrive);
+  }
+  .history-body { overflow: hidden }
+  .history-body[data-state=open] { animation: tp-open 220ms var(--tp-arrive) }
+  .history-body[data-state=closed] { animation: tp-close 150ms ease-in forwards }
+  .chain details[open] > :not(summary), .market details[open] > :not(summary) {
+    animation: tp-enter 180ms var(--tp-arrive);
+    --tp-distance: 5px;
+  }
+
+  /* El ciclo de presencia de Radix conserva el formulario durante la salida. */
+  .sheet-overlay[data-state=open], .tp-dialog[open]::backdrop { animation: tp-fade 180ms ease-out }
+  .sheet-overlay[data-state=closed], .tp-dialog[data-leaving=true]::backdrop {
+    animation: tp-dismiss 120ms ease-in forwards;
+  }
+  .entry-sheet[data-state=open] { animation: tp-sheet 290ms var(--tp-arrive) }
+  .entry-sheet[data-state=closed] { animation: tp-sheet-out 145ms ease-in forwards }
+  .map-inspector { transition: max-height var(--tp-panel) var(--tp-change) }
+  .auth-form [data-mode=login] { animation: tp-auth-login 190ms var(--tp-arrive) }
+  .auth-form [data-mode=register] { animation: tp-auth-register 190ms var(--tp-arrive) }
+  .auth-form [role=tab] { transition: background-color 160ms, color 160ms, box-shadow 160ms }
+  :is(.auth-form,.reports-page,.market,.sheet-body) :is([role=alert],[role=status]) {
+    animation: tp-enter 200ms var(--tp-arrive);
+    --tp-distance: 5px;
+  }
+
+  /* Respuesta táctil sin alterar el posicionamiento de los marcadores ni los gestos del mapa. */
+  :is(.app-frame, .entry-sheet, .access-page, .tp-dialog, .landing, .public-bar)
+    :is(input:not([type=checkbox],[type=radio]), textarea, select) {
+    transition: border-color 150ms, box-shadow 150ms, background-color 150ms;
+  }
+  :is(.chain, .auth-form, .access-panel, .market, .passport, .tp-dialog, .reports-page,
+      .tp-bar, .map-tools, .public-bar, .hero-actions, .role-grid, .map-inspector)
+    :is(button:not([role=tab]), a, .upload-target) {
+    transition: scale var(--tp-feedback) var(--tp-arrive), background-color var(--tp-feedback),
+      border-color var(--tp-feedback), box-shadow var(--tp-feedback), color var(--tp-feedback);
+  }
+  :is(.chain, .auth-form, .access-panel, .market, .passport, .tp-dialog, .reports-page,
+      .tp-bar, .map-tools, .public-bar, .hero-actions, .role-grid)
+    :is(button:enabled:not([role=tab],.operation-row), a, .upload-target):active { scale: .98 }
+  .tp-rail nav a[aria-current=page] svg, .mobile-dock a[aria-current=page] svg,
+  .reports-page [role=tab][aria-selected=true] svg, .lab-cases [aria-pressed=true] svg,
+  .reports-page [role=status] .lucide-circle-check {
+    animation: tp-focus 240ms var(--tp-arrive);
+  }
+  .photo-stage img, .scanner-view > img, .scanner-view video,
+  .reports-page .vision-corners { animation: tp-fade 180ms ease-out }
+  .landing .mode-switch svg, .role-grid a svg, .hero-actions a > svg:last-child,
+  .chain-title a svg, .map-tools button svg, .tp-rail nav a svg {
+    transition: translate 200ms var(--tp-arrive), color 160ms;
+  }
+}
+
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .app-frame:not(.map-frame) .tp-rail { overflow-x: clip; transition: width 190ms var(--tp-arrive) }
+  .app-frame:not(.map-frame) .tp-rail nav { overflow-x: hidden; white-space: nowrap }
+  .app-frame:not(.map-frame) .tp-bar { transition: left 190ms var(--tp-arrive) }
+  .app-frame:not(.map-frame) #contenido { transition: padding-left 190ms var(--tp-arrive) }
+}
+@media (max-width: 767px) {
+  .entry-sheet { --sheet-x: 0; --sheet-y: 28px }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing .mode-switch:hover svg, .role-grid a:hover svg, .tp-rail nav a:hover svg { translate: 2px 0 }
+  .chain-title a:hover svg, .map-tools button:hover svg { translate: 0 -1px }
+  :is(.hero-actions, .chain-title, .access-panel, .role-grid, .market) a:is(.primary, .group, .access-camera):hover,
+  .reports-page .upload-target:hover { box-shadow: 0 7px 18px -9px #102f3957 }
+}
+@media (prefers-reduced-motion: reduce) {
+  .filters-reveal[inert] { display: none }
+  .chain .map-preview:hover svg { transform: none }
+  .tp-pulse-ring { display: none }
+  .vision-sweep { display: none }
+  *, *::before, *::after { animation-delay: 0s !important; transition-delay: 0s !important }
+}

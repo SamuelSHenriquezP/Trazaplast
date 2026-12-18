@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { LogIn, LogOut, UserPlus } from 'lucide-react';
+import * as Tabs from '@radix-ui/react-tabs';
+import { Eye, EyeOff, LogIn, LogOut, UserPlus } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/Button';
 import { Modal } from '@/components/Modal';
 import { useToast } from '@/components/ToastProvider';
@@ -11,12 +12,13 @@ const MIN_REGISTRATION_PASSWORD_LENGTH = 8;
 
 interface AuthModalProps {
   open: boolean;
+  inline?: boolean;
   initialMode?: 'login' | 'register';
   onClose: () => void;
   onSuccess?: () => void;
 }
 
-export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: AuthModalProps) {
+export function AuthModal({ inline, open, initialMode = 'login', onClose, onSuccess }: AuthModalProps) {
   const navigate = useNavigate();
   const { notify } = useToast();
   const firebaseReady = isFirebaseConfigured();
@@ -24,6 +26,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [email, setEmail] = useState('');
+  const [reveal, setReveal] = useState(false);
   const [password, setPassword] = useState('');
   const [purpose, setPurpose] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -34,6 +37,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
 
   useEffect(() => {
     setPassword('');
+    setReveal(false);
     setNotice('');
     if (open) {
       setMode(initialMode);
@@ -130,7 +134,11 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
 
   if (authProfile)
     return (
-      <Modal open={open} onClose={onClose} title={initialMode === 'register' ? 'Crear otra cuenta' : 'Tu cuenta'}>
+      <Modal
+        open={open}
+        onClose={onClose}
+        title={initialMode === 'register' ? 'Crear otra cuenta' : 'Tu cuenta'}
+      >
         <p className="text-sm break-all">{authProfile.email}</p>
         <p className="mb-4 text-sm">{authProfile.badgeText}</p>
         {initialMode === 'register' && (
@@ -157,13 +165,22 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
       </Modal>
     );
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={mode === 'login' ? 'Ingresar a Trazaplast' : 'Crear cuenta'}
+  const content = (
+    <Tabs.Root
+      className="auth-form space-y-4"
+      value={mode}
+      onValueChange={(next) => {
+        setMode(next as 'login' | 'register');
+        setReveal(false);
+        setError(null);
+        setNotice('');
+      }}
     >
-      <div className="space-y-4">
+      <Tabs.List aria-label="Acceso">
+        <Tabs.Trigger value="login">Ingresar</Tabs.Trigger>
+        <Tabs.Trigger value="register">Registrarse</Tabs.Trigger>
+      </Tabs.List>
+      <Tabs.Content value={mode} data-mode={mode} className="space-y-4">
         {isDemo && (
           <p className="rounded-xl bg-tp-ice p-3 text-xs text-tp-ink">
             Estás en la demostración. Usa una cuenta de prueba o registra un correo ficticio.
@@ -175,39 +192,12 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-tp-line bg-tp-bg p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-            className={`min-h-9 cursor-pointer rounded-lg font-medium ${
-              mode === 'login' ? 'bg-tp-petrol text-tp-bg' : 'text-tp-muted hover:text-tp-ink'
-            }`}
-          >
-            Ingresar
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-            className={`min-h-9 cursor-pointer rounded-lg font-medium ${
-              mode === 'register' ? 'bg-tp-petrol text-tp-bg' : 'text-tp-muted hover:text-tp-ink'
-            }`}
-          >
-            Registrarse
-          </button>
-        </div>
-
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void run(mode);
           }}
-          className="space-y-3 text-xs"
+          className="space-y-4 text-sm"
         >
           {mode === 'register' && (
             <>
@@ -270,25 +260,38 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
             <label className="mb-1 block font-medium text-tp-muted" htmlFor="auth-password">
               Contraseña
             </label>
-            <input
-              id="auth-password"
-              type="password"
-              required
-              minLength={mode === 'register' ? MIN_REGISTRATION_PASSWORD_LENGTH : 1}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={
-                mode === 'register'
-                  ? `Mínimo ${MIN_REGISTRATION_PASSWORD_LENGTH} caracteres`
-                  : 'Contraseña'
-              }
-              className="min-h-11 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
-            />
+            <div className="relative">
+              <input
+                id="auth-password"
+                type={reveal ? 'text' : 'password'}
+                required
+                minLength={mode === 'register' ? MIN_REGISTRATION_PASSWORD_LENGTH : 1}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={
+                  mode === 'register'
+                    ? `Mínimo ${MIN_REGISTRATION_PASSWORD_LENGTH} caracteres`
+                    : 'Contraseña'
+                }
+                className="min-h-11 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
+              />
+              <button
+                className="absolute inset-y-0 right-0 grid w-11 place-items-center text-tp-muted"
+                type="button"
+                onClick={() => setReveal((v) => !v)}
+                aria-label={reveal ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+              >
+                {reveal ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
 
           {error && (
-            <p className="rounded-xl border border-tp-danger/40 bg-tp-danger/10 px-3 py-2 text-xs text-tp-danger">
+            <p
+              role="alert"
+              className="rounded-xl border border-tp-danger/40 bg-tp-danger/10 px-3 py-2 text-xs text-tp-danger"
+            >
               {error}
             </p>
           )}
@@ -298,15 +301,9 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
             variant="primary"
             className="w-full"
             disabled={submitting || !firebaseReady}
-            icon={
-              mode === 'login' ? <LogIn className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />
-            }
+            icon={mode === 'login' ? <LogIn className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
           >
-            {submitting
-              ? 'Un momento…'
-              : mode === 'login'
-                ? 'Iniciar sesión'
-                : 'Crear cuenta'}
+            {submitting ? 'Un momento…' : mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}
           </Button>
           {mode === 'login' && (
             <button
@@ -335,8 +332,18 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
             Continuar con GitHub
           </Button>
         )}
-
-      </div>
+      </Tabs.Content>
+    </Tabs.Root>
+  );
+  return inline ? (
+    content
+  ) : (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={mode === 'login' ? 'Ingresar a Trazaplast' : 'Crear cuenta'}
+    >
+      {content}
     </Modal>
   );
 }

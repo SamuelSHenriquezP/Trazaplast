@@ -1,0 +1,239 @@
+.chain {
+  --line: var(--color-tp-line);
+  --muted: var(--color-tp-muted);
+  --green: #0a8274;
+  --blue: #7399ed;
+  container-type: inline-size;
+  max-width: 1380px;
+  color: var(--color-tp-ink);
+}
+.chain-title, .chain .record-toolbar, .chain .overview-grid header, .flow-chart header,
+.territory footer, .metric-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.chain-title h1 {
+  font-size: clamp(26px, 3cqw, 32px);
+  font-weight: 700;
+  letter-spacing: -.045em;
+}
+.chain-title p { color: var(--muted); margin-top: 2px }
+.chain-title button:first-child { padding-inline: 12px }
+.chain-title button[aria-expanded=true] { color: #096054; background: #dff2ed }
+.stat-grid, .overview-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px }
+.overview-grid { grid-template-columns: minmax(0,1.32fr) minmax(0,1fr) }
+.stat {
+  background: white;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  padding: 18px 20px;
+  box-shadow: 0 2px 4px #18364104;
+}
+.stat > div { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 550; color: #405660 }
+.stat div span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #e7efff;
+  color: #345fbe;
+}
+.stat:nth-child(3) div span { background: #e0f5ed; color: #08775c }
+.stat:nth-child(4) div span { background: #fff0de; color: #ae6115 }
+.stat strong {
+  display: block;
+  font-size: clamp(25px, 2.8cqw, 34px);
+  letter-spacing: -.045em;
+  line-height: 1.25;
+  margin: 12px 0 4px;
+  font-weight: 680;
+}
+.stat:first-child {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 115% 165%, #159984, transparent 70%), #114947;
+  color: white;
+  border-color: transparent;
+}
+.stat:first-child::before {
+  position: absolute;
+  content: '';
+  pointer-events: none;
+  z-index: -1;
+  inset: 0;
+  background: repeating-radial-gradient(ellipse 62% 120% at 111% 136%, transparent 0 9px, #a5efcd45 10px, transparent 11px);
+  mask-image: linear-gradient(120deg, transparent 47%, #000);
+}
+.stat:first-child > div { color: #f4fffd }
+.stat:first-child div span { color: #a5efcd; background: #ffffff16 }
+.stat:first-child small { color: #c4eae3 }
+.chain .territory, .chain .flow-chart { display: flex; flex-direction: column; padding: 20px 22px 16px }
+.territory header, .flow-chart header { min-height: 35px }
+.territory a, .flow-chart a { font-size: 13px }
+.flow-chart [role=group] {
+  padding: 3px;
+  display: flex;
+  background: #eef2f4;
+  border-radius: 9px;
+}
+.flow-chart button {
+  justify-content: center;
+  min-height: 28px;
+  min-width: 48px;
+  background: transparent;
+  border: 0;
+  font-size: 12px;
+  padding: 3px 10px;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.flow-chart button[aria-pressed=true] {
+  background: white;
+  color: #0a5249;
+  box-shadow: 0 1px 5px #103a3826;
+}
+.flow-key { display: flex; gap: 20px; margin-top: 12px; font-size: 12px; color: var(--muted) }
+.flow-key span::before {
+  display: inline-block;
+  margin-right: 6px;
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--green);
+}
+.flow-key span + span::before { background: var(--blue) }
+.flow-chart dl { flex: 1; display: grid; align-items: center; padding-block: 10px 16px }
+.flow-chart dl > div { display: flex; align-items: center; min-height: 40px; font-size: 13px }
+.flow-chart dt { width: 96px; color: #435863 }
+.flow-chart dd { display: flex; position: relative; gap: 14px; flex: 1; align-items: center; justify-content: space-between }
+.flow-chart b { min-width: 58px; text-align: right; font-weight: 650 }
+.flow-track { flex: 1; position: relative; background: #eff3f5; border-radius: 5px; height: 16px; overflow: hidden }
+.flow-track i { position: absolute; inset: 0; transform-origin: left }
+.flow-track i:first-child { background: var(--green) }
+.flow-track i + i { background: var(--blue) }
+.flow-tip {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  padding: 6px 9px;
+  background: #143230;
+  color: white;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.flow-chart dd:hover .flow-tip { display: block }
+.flow-chart footer { border-top: 1px solid var(--line); padding-top: 14px }
+.territory .map-preview {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-height: 195px;
+  flex: 1;
+  justify-content: center;
+  margin: 14px 0 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #a7dbe6;
+}
+.map-preview svg { position: absolute; width: 100%; height: 100%; transition: transform .3s }
+.map-preview:hover svg { transform: scale(1.04) }
+.territory footer, .territory footer a { color: var(--muted); font-size: 11px }
+.share-panel { display:grid; align-content:space-between; gap:12px }
+.share-donut { width:164px; height:164px; display:grid; place-items:center; border-radius:50%; margin:auto }
+.share-donut > div { background:white; width:130px; height:130px; border-radius:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:10px; text-align:center }
+.share-donut strong { font-size:19px; letter-spacing:-.04em }
+.share-panel .flow-key { justify-content:space-around; text-align:center }
+.share-panel b { display:block; font-size:15px; color:var(--color-tp-ink) }
+.breakdown .record h2 { display:flex; align-items:center; gap:10px; font-size:17px }
+.breakdown .record h2:before { content:''; width:10px; height:10px; border-radius:3px; background:var(--green) }
+.breakdown .record + .record h2:before { background:#7399ed }
+.metric-list > div:last-child { background:#e8f6f0; border:0; padding:12px; border-radius:9px }
+.breakdown summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  color: var(--color-tp-ocean);
+  font-size: 13px;
+  font-weight: 600;
+}
+.breakdown[open] summary svg, .operation-row[aria-expanded=true] > svg { transform: rotate(180deg) }
+.metric-list { margin-top: 12px }
+.metric-list > div { padding: 10px 0; border-top: 1px solid var(--line) }
+.metric-list small { font-size: 13px }
+.metric-list strong { font-size: 15px; font-weight: 650 }
+.chain .record-toolbar { margin-bottom: 12px }
+.record-toolbar small { background: #e0e9ec; padding: 3px 8px; margin-left: 4px; border-radius: 6px; vertical-align: 2px }
+.chain .record-toolbar input { width: 260px; font-size: 13px; margin: 0; min-height: 38px; padding: 8px 12px }
+.operation-list:not(:empty) { border: 1px solid var(--line); border-radius: 16px; background: white }
+.operation-list > div + div { border-top: 1px solid var(--line) }
+@media screen {
+  .operation-list > div:nth-child(n+10):has(.operation-row[aria-expanded=false]) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 82px;
+  }
+}
+.chain .operation-row {
+  background: transparent;
+  text-align: left;
+  display: grid;
+  width: 100%;
+  border: 0;
+  grid-template-columns: auto minmax(0,1fr) 18% 25% auto;
+  padding: 14px 20px;
+  gap: 12px;
+}
+.operation-row strong { display: block; font-weight: 620 }
+.operation-row small, .operation-date { font-weight: 400; color: var(--muted); font-size: 12px }
+.operation-icon { display: grid; place-items: center; width: 36px; height: 36px; background: #e4f5ee; color: #07786b; border-radius: 9px }
+.operation-icon[data-line=Ambiental] { background: #e7efff; color: #345fbe }
+.operation-row .chain-status { width: fit-content; font-size: 12px; padding: 4px 10px; border-radius: 8px; color: #096154; background: #e7f6ef }
+.operation-list .chain-entry { border-radius: 0; border: 0; background: #f9fbfc }
+@container (max-width: 900px) {
+  .stat-grid { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .overview-grid { grid-template-columns: minmax(0,1fr) }
+  .territory .map-preview { aspect-ratio: 450/260; flex: none; min-height: 0 }
+}
+@container (max-width: 620px) {
+  .chain-title { gap: 16px }
+  .chain-title p { font-size: 13px }
+  .chain-title > div:last-child:has(.primary, [aria-expanded]) { width: 100% }
+  .chain-title .primary { margin-left: auto; justify-content: center; padding-inline: 12px }
+  .stat-grid { gap: 10px }
+  .stat { padding: 13px; border-radius: 13px }
+  .stat > div { font-size: 12px; flex-wrap: wrap; gap: 6px }
+  .stat div span { width: 28px; height: 28px; border-radius: 7px }
+  .stat div span svg { width: 16px }
+  .stat strong { font-size: 23px; margin-top: 8px }
+  .stat small { font-size: 11.5px }
+  .chain .record-toolbar input { width: 100%; font-size: 16px }
+  .chain .territory, .chain .flow-chart { padding: 15px }
+  .flow-chart dt { width: 82px }
+  .flow-chart dd { gap: 6px }
+  .flow-chart dl > div { font-size: 12px }
+  .flow-chart button { min-height: 36px; min-width: 42px }
+  .chain .operation-row { grid-template-columns: auto minmax(0,1fr) auto; gap: 6px 10px; padding: 14px }
+  .operation-date { display: none }
+  .operation-row .chain-status { grid-column: 2 }
+  .operation-row > svg { grid-area: 1 / 3 }
+
+}
+@container (max-width: 430px) {
+  .stat > div { align-items: start; flex-direction: column }
+  .chain-title .primary { flex: 1 }
+}
+@container (max-width: 335px) {
+  .chain-title :is(button, a.primary) { font-size: 13px; padding-inline: 9px; gap: 5px }
+  .stat { padding-inline: 10px }
+  .stat > div { min-height: 70px }
+  .stat strong { font-size: 21px }
+  .flow-chart h2, .territory h2 { font-size: 16px }
+}

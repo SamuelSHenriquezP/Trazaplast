@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Galería de Trazaplast</title>
+<style>
+*{box-sizing:border-box} body{margin:0;color:#193338;background:#f4f7f8;font:15px/1.4 'Segoe UI',sans-serif}header{padding:34px 5%;background:#102e30;color:white}h1{margin:0 0 7px;font-size:32px;letter-spacing:-1px}a{color:#abecd3}nav{display:flex;gap:8px;flex-wrap:wrap;margin:24px 5%}button{cursor:pointer;font:inherit;font-weight:600;border:none;border-radius:9px;padding:10px 14px;color:#124440;background:white;box-shadow:0 1px 4px #18313519}button[aria-pressed=true]{color:white;background:#08746b}main{margin:20px 5%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr));gap:22px}main button{overflow:hidden;padding:0;text-align:left;display:flex;flex-direction:column}main button:focus-visible,button:hover{outline:2px solid #19967e}main img{display:block;width:100%;aspect-ratio:1.44;object-fit:contain;background:#e7efef}main span{display:block;padding:14px 18px}dialog{background:#f8fbfa;padding:0;border:none;border-radius:15px;max-width:98vw;max-height:98dvh}dialog::backdrop{background:#0a2029bd}dialog img{display:block;max-width:95vw;max-height:82dvh;margin:auto}footer{display:flex;align-items:center;justify-content:space-between;padding:10px;gap:10px;flex-wrap:wrap}footer span{font-weight:600}dialog button{padding:8px}
+header { background:#082632 } header a { color:#c1f686 }
+button[aria-pressed=true] { background:#083d41 }
+main button:has(img[src*="movil"]) img, main button:has(img[src="registro.png"]) img, main button:has(img[src$="-real.png"]) img { aspect-ratio:auto; height:clamp(410px,64vh,730px); background:white; padding-top:12px }
+main:has(button:first-child img[src$="-real.png"]) { grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr)) }
+main button { justify-content:space-between; border-radius:20px }
+</style>
+<header><h1>Trazaplast</h1>Galería de la interfaz · <a href="https://trazaplast.web.app/">Abrir Trazaplast</a> · <a href="https://trazaplast-demo.web.app/reportes?vista=laboratorio">Laboratorio de ejemplo</a></header>
+<nav aria-label="Filtrar vistas"></nav>
+<main></main>
+<dialog aria-label="Vista ampliada"><footer><button aria-label="Anterior">←</button><span></span><button aria-label="Siguiente">→</button><button>Cerrar</button></footer><img alt=""></dialog>
+<script>
+const groups={
+'Móvil':{'portada-real':'Portada operativa','camara-real':'Acceso a la cámara','laboratorio-movil':'Laboratorio móvil','resumen-movil':'Resumen móvil','escaner-movil':'Escáner móvil','reporte-movil':'Reporte móvil','mercado-movil':'Mercado móvil','hallazgos-movil':'Hallazgos de la simulación','formulario-movil':'Formulario móvil','registro':'Registro móvil'},
+'Acceso':{'portada':'Portada','acceso':'Acceso operativo','registro':'Registro móvil'},
+'Operación':{'resumen':'Resumen','mapa':'Mapa de Cartagena','fuentes':'Fuentes','lotes':'Lotes y QR','jornadas':'Jornadas','organizaciones':'Organizaciones','formulario':'Nuevo registro','historial':'Historial y menú contraído'},
+'Mercado':{'mercado':'Mercado y acopio','compradores':'Compradores','compatibilidad':'Compatibilidad','entregas':'Ofertas y entregas'},
+'Reportes':{'reportes':'Reporte rápido','escaner':'Escáner','laboratorio':'Laboratorio visual'},
+'Resultados':{'finanzas':'Finanzas','impacto':'Impacto e informes','pasaporte':'Pasaporte digital'},
+};
+const main=document.querySelector('main'),nav=document.querySelector('nav'),dialog=document.querySelector('dialog');
+let items=[],current=0;
+function view(i){
+current=(i+items.length)%items.length;
+const [key,title]=items[current];
+dialog.querySelector('span').textContent=title;
+dialog.querySelector('img').src=key+'.png';
+dialog.querySelector('img').alt=title;
+if(!dialog.open)dialog.showModal()
+}
+function filter(name){
+for(const button of nav.children)button.setAttribute('aria-pressed',String(button.textContent===name));
+items=Object.entries(groups[name]||Object.assign({},...Object.values(groups)));
+main.replaceChildren(...items.map(([key,title],i)=>{
+const button=document.createElement('button'),img=document.createElement('img'),caption=document.createElement('span');
+img.alt='';img.src=key+'.png';img.loading='lazy';caption.textContent=title;button.append(img,caption);button.onclick=()=>view(i);return button
+}))
+}
+for(const name of ['Todas',...Object.keys(groups)]){const button=document.createElement('button');button.textContent=name;button.onclick=()=>filter(name);nav.append(button)}
+const [prev,next,closeButton]=dialog.querySelectorAll('button');
+prev.onclick=()=>view(current-1);next.onclick=()=>view(current+1);closeButton.onclick=()=>dialog.close();
+dialog.onkeydown=e=>{if(e.key==='ArrowRight')next.click();if(e.key==='ArrowLeft')prev.click()};
+filter(location.hash==='#movil'?'Móvil':'Todas')
+</script>
+</html>

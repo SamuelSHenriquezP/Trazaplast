@@ -1,8 +1,8 @@
 import {
   forwardRef,
   useEffect,
-  useId,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -55,26 +55,94 @@ const VIEWS: Record<StageViewId, Omit<CameraState, 'pt' | 'pr' | 'pb' | 'pl'>> =
 
 const MAX_ZOOM = 16;
 
-function MobileRoute({ from, to }: {
-  from: { left: number; top: number };
-  to: { left: number; top: number };
-}) {
-  const maskId = useId();
-  const dx = to.left - from.left;
-  const dy = to.top - from.top;
-  const x = (from.left + to.left) / 2 - dy * 0.22;
-  const y = (from.top + to.top) / 2 + dx * 0.22 - Math.min(40, Math.hypot(dx, dy) * 0.15);
-  const d = `M${from.left},${from.top} Q${x},${y} ${to.left},${to.top}`;
-  return (
-    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" fill="none">
-      <defs>
-        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
-          <path className="tp-route-reveal" d={d} pathLength="1" stroke="white" strokeWidth="10" />
-        </mask>
-      </defs>
-      <path d={d} mask={`url(#${maskId})`} stroke="#ffe390" strokeWidth="3.5" strokeDasharray="6 5" strokeLinecap="round" />
-    </svg>
-  );
+function paintGround(ctx: CanvasRenderingContext2D, data: LocalCartagenaDataset, roads: Path2D[], S: number) {
+  function ring(arr: number[], close = true) {
+    ctx.moveTo(arr[0]!, arr[1]!);
+    for (let i = 2; i + 1 < arr.length; i += 2) ctx.lineTo(arr[i]!, arr[i + 1]!);
+    if (close) ctx.closePath();
+  }
+
+  for (const [outer, holes] of data.land) {
+    ctx.beginPath();
+    ring(outer);
+    for (const hole of holes) ring(hole);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(55, 159, 178, 0.45)';
+    ctx.lineWidth = 22 / S;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(220, 247, 245, 0.5)';
+    ctx.lineWidth = 3 / S;
+    ctx.stroke();
+    ctx.fillStyle = MAP_COLORS.land;
+    ctx.fill('evenodd');
+    ctx.strokeStyle = MAP_COLORS.landOutline;
+    ctx.lineWidth = 1 / S;
+    ctx.stroke();
+  }
+
+  for (const [kind, poly] of data.parks) {
+    ctx.beginPath();
+    ring(poly);
+    if (kind) {
+      ctx.strokeStyle = MAP_COLORS.beachWet;
+      ctx.lineWidth = 4 / S;
+      ctx.stroke();
+    }
+    ctx.fillStyle = kind ? MAP_COLORS.beach : MAP_COLORS.park;
+    ctx.fill();
+  }
+
+  for (const [, poly] of data.water) {
+    ctx.beginPath();
+    ring(poly);
+    ctx.fillStyle = MAP_COLORS.sea;
+    ctx.fill();
+    ctx.strokeStyle = MAP_COLORS.seaDeep;
+    ctx.lineWidth = 1 / S;
+    ctx.stroke();
+  }
+
+  const roadColors = [MAP_COLORS.roadLocal, MAP_COLORS.roadCasing, MAP_COLORS.roadFill];
+  const roadWidths = [1.5, 4, 7];
+  for (let group = 0; group < 3; group++) {
+    ctx.strokeStyle = roadColors[group] ?? MAP_COLORS.roadFill;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const width = Math.max(0.45, (roadWidths[group] ?? 1.5) * S);
+    const path = roads[group];
+    if (path) {
+      ctx.save();
+      ctx.lineWidth = width / S;
+      ctx.stroke(path);
+      ctx.restore();
+    } else {
+      ctx.beginPath();
+      for (const [kind, line] of data.roads) {
+        if (kind === group) ring(line, false);
+      }
+      ctx.lineWidth = width / S;
+      ctx.stroke();
+    }
+  }
+}
+
+// Una sola superficie por mapa. En 2D se conserva margen para arrastrar y
+// ampliar sin reconstruir los caminos hasta cruzar el borde o cambiar de escala.
+interface GroundCache {
+  canvas: HTMLCanvasElement;
+  x: number;
+  y: number;
+  scale: number;
+}
+
+function position(node: HTMLElement | undefined, left: number, top: number, visible: boolean) {
+  if (!node) return;
+  if (!visible) {
+    if (node.style.visibility !== 'hidden') node.style.visibility = 'hidden';
+    return;
+  }
+  node.style.visibility = 'visible';
+  node.style.transform = `translate3d(${left}px,${top}px,0)`;
 }
 
 function prepareRoads(roads: LocalCartagenaDataset['roads']) {
@@ -126,6 +194,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const datasetRef = useRef<LocalCartagenaDataset | null>(null);
     const buildingsRef = useRef<ProjectedBuilding[]>([]);
+    const lowBlocks = useRef<Array<{ roof: Path2D; height: number }>>([]);
     const cameraRef = useRef<CameraState>({ ...VIEWS.landing, ...(mobile && { pitch: 0, bearing: 0 }), pt: 0, pr: 0, pb: 0, pl: 0 });
     const animRef = useRef<number>(0);
     const rafRef = useRef<number>(0);
@@ -142,17 +211,22 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
     const routeAnimRef = useRef<{ raf: number; timer: number }>({ raf: 0, timer: 0 });
     const draggingRef = useRef<{ x: number; y: number; id: number } | null>(null);
     const touchesRef = useRef(new Map<number, { x: number; y: number }>());
+    const touchOrigin = useRef({ left: 0, top: 0 });
     const suppressPickRef = useRef(false);
     const sizeRef = useRef<{ w: number; h: number; dpr: number }>({ w: 0, h: 0, dpr: 1 });
     const paddingRef = useRef<StagePadding>({ ...ZERO_PADDING });
 
     const [loaded, setLoaded] = useState(false);
-    const [pinPositions, setPinPositions] = useState<
-      Array<{ marker: MapMarkerItem; left: number; top: number; visible: boolean }>
-    >([]);
-    const [labelPositions, setLabelPositions] = useState<
-      Array<{ name: string; water: boolean; left: number; top: number; visible: boolean }>
-    >([]);
+    const pins = useRef(new Map<string, HTMLButtonElement>());
+    const labels = useRef(new Map<string, HTMLDivElement>());
+    const groundRef = useRef<GroundCache | null>(null);
+    const delivery = useMemo(() => collectionRoute(markers, selectedMarkerId), [markers, selectedMarkerId]);
+    const buyers = useMemo(() => new Map(
+      markers.filter(m => m.entityKind === 'buyer').map(b => [b.sourceId, b]),
+    ), [markers]);
+    const pinLocations = useMemo(() => markers.map(({ id, coords }) => ({
+      id, pos: toLocal(coords.lon, coords.lat),
+    })), [markers]);
 
     const markersRef = useRef(markers);
     const selectedIdRef = useRef(selectedMarkerId);
@@ -191,18 +265,6 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
         return [cx + u * S, cy - v * S * cosP - z * S * sinP * 1.2];
       };
 
-      const ring = (arr: number[], z = 0, close = true) => {
-        for (let i = 0; i < arr.length; i += 2) {
-          const px = arr[i];
-          const py = arr[i + 1];
-          if (px === undefined || py === undefined) continue;
-          const p = project(px, py, z);
-          if (i === 0) ctx.moveTo(p[0], p[1]);
-          else ctx.lineTo(p[0], p[1]);
-        }
-        if (close) ctx.closePath();
-      };
-
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       const grad = ctx.createLinearGradient(0, 0, W, H);
@@ -212,73 +274,65 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, W, H);
 
-      for (const [outer, holes] of data.land) {
-        ctx.beginPath();
-        ring(outer);
-        for (const hole of holes) ring(hole);
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = 'rgba(55, 159, 178, 0.45)';
-        ctx.lineWidth = 22;
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(220, 247, 245, 0.5)';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.fillStyle = MAP_COLORS.land;
-        ctx.fill('evenodd');
-        ctx.strokeStyle = MAP_COLORS.landOutline;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-
-      for (const [kind, poly] of data.parks) {
-        ctx.beginPath();
-        ring(poly);
-        if (kind) {
-          ctx.strokeStyle = MAP_COLORS.beachWet;
-          ctx.lineWidth = 4;
-          ctx.stroke();
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(S, -S * cosP);
+      ctx.rotate(-camera.bearing);
+      ctx.translate(-camera.x, -camera.y);
+      if (mobile || S <= .86) {
+        let cache = groundRef.current;
+        const left = camera.x - cx / S;
+        const bottom = camera.y - (H - cy) / S;
+        const ratio = cache ? S * dpr / cache.scale : 1;
+        if (!cache || (mobile && (
+          ratio > 1.42 || ratio < .65 || left < cache.x || bottom < cache.y ||
+          left + W / S > cache.x + cache.canvas.width / cache.scale ||
+          bottom + H / S > cache.y + cache.canvas.height / cache.scale
+        ))) {
+          const surface = cache?.canvas ?? document.createElement('canvas');
+          const [minX, minY, maxX, maxY] = data.bounds;
+          const scale = mobile ? S * dpr : .55;
+          const x = mobile ? left - .36 * W / S : minX - 60;
+          const y = mobile ? bottom - .36 * H / S : minY - 60;
+          surface.width = Math.ceil(mobile ? 1.72 * W * dpr : (maxX - minX + 120) * scale);
+          surface.height = Math.ceil(mobile ? 1.72 * H * dpr : (maxY - minY + 120) * scale);
+          const surfaceCtx = surface.getContext('2d');
+          if (surfaceCtx) {
+            surfaceCtx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
+            paintGround(surfaceCtx, data, roadsRef.current, mobile ? S : .55);
+            cache = groundRef.current = { canvas: surface, x, y, scale };
+          } else cache = groundRef.current = null;
         }
-        ctx.fillStyle = kind ? MAP_COLORS.beach : MAP_COLORS.park;
-        ctx.fill();
-      }
+        if (cache) {
+          ctx.drawImage(cache.canvas, cache.x, cache.y, cache.canvas.width / cache.scale, cache.canvas.height / cache.scale);
+        } else paintGround(ctx, data, roadsRef.current, S);
+      } else paintGround(ctx, data, roadsRef.current, S);
+      ctx.restore();
 
-      for (const [, poly] of data.water) {
-        ctx.beginPath();
-        ring(poly);
-        ctx.fillStyle = MAP_COLORS.sea;
-        ctx.fill();
-        ctx.strokeStyle = MAP_COLORS.seaDeep;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-
-      const roadColors = [MAP_COLORS.roadLocal, MAP_COLORS.roadCasing, MAP_COLORS.roadFill];
-      const roadWidths = [1.5, 4, 7];
-      for (let group = 0; group < 3; group++) {
-        ctx.strokeStyle = roadColors[group] ?? MAP_COLORS.roadFill;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        const width = Math.max(0.45, (roadWidths[group] ?? 1.5) * S);
-        const path = roadsRef.current[group];
-        if (mobile && path) {
-          ctx.save();
-          ctx.translate(cx - camera.x * S, cy + camera.y * S);
-          ctx.scale(S, -S);
-          ctx.lineWidth = width / S;
-          ctx.stroke(path);
-          ctx.restore();
-        } else {
-          ctx.beginPath();
-          for (const [kind, line] of data.roads) {
-            if (kind === group) ring(line, 0, false);
-          }
-          ctx.lineWidth = width;
-          ctx.stroke();
+      // En la portada agrupamos las manzanas bajas por altura. Las torres mantienen
+      // la proyección y el orden de profundidad individual durante todo el vuelo.
+      const grouped = (!showLabels || S < .75) && lowBlocks.current.length > 0;
+      if (grouped) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(S, -S * cosP);
+        ctx.rotate(-camera.bearing);
+        ctx.translate(-camera.x, -camera.y);
+        const ground = ctx.getTransform();
+        for (const { roof, height } of lowBlocks.current) {
+          const lift = height * S * sinP * 1.2;
+          ctx.setTransform(ground);
+          ctx.fillStyle = '#907e6d';
+          ctx.fill(roof);
+          ctx.setTransform(ground.a, ground.b, ground.c, ground.d, ground.e, ground.f - lift * dpr);
+          ctx.fillStyle = height > 9 ? MAP_COLORS.buildingLow : MAP_COLORS.buildingColonial;
+          ctx.fill(roof);
         }
+        ctx.restore();
       }
-
       const sorted: Array<[number, ProjectedBuilding]> = [];
       for (const b of buildingsRef.current) {
+        if (grouped && b.h <= 12) continue;
         const center = project(b.x, b.y, b.h * 0.5);
         if (center[0] < -85 || center[0] > W + 85 || center[1] < -100 || center[1] > H + 110) {
           continue;
@@ -362,6 +416,8 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
         }
       }
 
+      if (!showLabels && !markersRef.current.length) return;
+
       // Curva Bézier en pantalla entre dos puntos (progreso 0..1)
       const strokeArc = (
         a: [number, number],
@@ -398,9 +454,6 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
         ctx.setLineDash([]);
       };
 
-      const buyers = new Map(
-        markersRef.current.filter((m) => m.entityKind === 'buyer').map((b) => [b.sourceId, b]),
-      );
       const projectMarker = (m: MapMarkerItem): [number, number] => {
         const loc = toLocal(m.coords.lon, m.coords.lat);
         return project(loc[0], loc[1], 8);
@@ -417,8 +470,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
 
       // Ruta seleccionada: trazado progresivo, discontinuo si es ilustrativa
       const selected = markersRef.current.find((m) => m.id === selectedIdRef.current);
-      const delivery = collectionRoute(markersRef.current, selectedIdRef.current);
-      if (delivery && !mobile) {
+      if (delivery) {
         strokeArc(projectMarker(delivery.pickup), projectMarker(delivery.center),
           routeProgressRef.current, '#FFE390', 3.5, true, 1);
       }
@@ -467,22 +519,17 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       }
 
       if (routeOnly) return;
-      setPinPositions(
-        markersRef.current.map((marker) => {
-          const loc = toLocal(marker.coords.lon, marker.coords.lat);
-          const [left, top] = project(loc[0], loc[1], 2);
-          const visible = left >= 16 && left <= W - 16 && top >= 50 && top <= H - 40;
-          return { marker, left, top, visible };
-        }),
-      );
-
-      setLabelPositions(
-        SECTOR_LABELS.map((lbl) => {
-          const [left, top] = project(lbl.pos[0], lbl.pos[1]);
-          const visible = left >= 45 && left <= W - 45 && top >= 55 && top <= H - 65;
-          return { name: lbl.name, water: Boolean(lbl.water), left, top, visible };
-        }),
-      );
+      wrapRef.current?.classList.toggle('tp-map-close', !mobile && camera.zoom >= 4.5);
+      for (const { id, pos } of pinLocations) {
+        const [left, top] = project(pos[0], pos[1], 2);
+        position(pins.current.get(id), left, mobile ? top + 22 : top,
+          left >= 16 && left <= W - 16 && top >= 50 && top <= H - 40);
+      }
+      for (const lbl of SECTOR_LABELS) {
+        const [left, top] = project(lbl.pos[0], lbl.pos[1]);
+        position(labels.current.get(lbl.name), left, top,
+          left >= 45 && left <= W - 45 && top >= 55 && top <= H - 65);
+      }
     };
 
     const scheduleDraw = () => {
@@ -494,9 +541,20 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       }
     };
 
+    const sharpenGround = () => {
+      const cache = groundRef.current;
+      if (!mobile || !cache) return;
+      const { w, h, dpr } = sizeRef.current;
+      const ratio = viewportOf(cameraRef.current, w, h).S * dpr / cache.scale;
+      if (Math.abs(ratio - 1) > .1) {
+        groundRef.current = null;
+        scheduleDraw();
+      }
+    };
+
     const animateCamera = (
       target: Partial<CameraState>,
-      duration = 450,
+      duration = 320,
       flight = false,
     ) => {
       cancelAnimationFrame(animRef.current);
@@ -547,6 +605,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
           cameraRef.current = end;
           animRef.current = 0;
           destinationRef.current = null;
+          sharpenGround();
         }
         drawRef.current();
       };
@@ -564,12 +623,13 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       let active = true;
       const routeAnim = routeAnimRef.current;
       const drift = driftRef.current;
-      fetch(mobile ? '/data/cartagena-mobile.json' : '/data/cartagena-local.json')
+      const abort = new AbortController();
+      fetch(mobile ? '/data/cartagena-mobile.json' : '/data/cartagena-local.json', { signal: abort.signal })
         .then((res) => res.json() as Promise<LocalCartagenaDataset>)
         .then((data) => {
           if (!active) return;
           datasetRef.current = data;
-          if (mobile && typeof Path2D !== 'undefined') roadsRef.current = prepareRoads(data.roads);
+          if (typeof Path2D !== 'undefined') roadsRef.current = prepareRoads(data.roads);
           buildingsRef.current = data.buildings.map(([h, known, p]) => {
             let x = 0;
             let y = 0;
@@ -580,6 +640,17 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
             const count = p.length / 2 || 1;
             return { h, known, p, x: x / count, y: y / count };
           });
+          if (!mobile && typeof Path2D !== 'undefined') {
+            const blocks = [5, 8, 11].map(height => ({ height, roof: new Path2D() }));
+            for (const { h, p } of buildingsRef.current) {
+              if (h > 12 || p.length < 6) continue;
+              const { roof } = blocks[h > 9 ? 2 : h > 6 ? 1 : 0]!;
+              roof.moveTo(p[0]!, p[1]!);
+              for (let i = 2; i + 1 < p.length; i += 2) roof.lineTo(p[i]!, p[i + 1]!);
+              roof.closePath();
+            }
+            lowBlocks.current = blocks;
+          }
           setLoaded(true);
           drawRef.current();
           onReadyRef.current();
@@ -590,6 +661,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
 
       return () => {
         active = false;
+        abort.abort();
         cancelAnimationFrame(animRef.current);
         cancelAnimationFrame(rafRef.current);
         cancelAnimationFrame(routeAnim.raf);
@@ -602,7 +674,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       if (!loaded) return;
       scheduleDraw();
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [markers, selectedMarkerId, draftCoords, showLinks, loaded]);
+    }, [markers, selectedMarkerId, draftCoords, showLinks, showLabels, loaded]);
 
     // Trazado progresivo de la ruta de la selección
     useEffect(() => {
@@ -610,7 +682,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       cancelAnimationFrame(anim.raf);
       window.clearTimeout(anim.timer);
       const selected = markersRef.current.find((marker) => marker.id === selectedMarkerId);
-      const hasRoute = (!mobile && selected?.entityKind === 'report') || selected?.linkedBuyerId;
+      const hasRoute = delivery || selected?.linkedBuyerId;
       if (!hasRoute || cameraMs(1) === 0) {
         routeProgressRef.current = 1;
         scheduleDraw();
@@ -641,7 +713,10 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
 
       const resize = () => {
         const rect = wrap.getBoundingClientRect();
-        const dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2,
+          Math.max(1, Math.sqrt(2400000 / Math.max(1, rect.width * rect.height))));
+        const prev = sizeRef.current;
+        if (prev.w === rect.width && prev.h === rect.height && prev.dpr === dpr) return;
         sizeRef.current = { w: rect.width, h: rect.height, dpr };
         canvas.width = Math.round(rect.width * dpr);
         canvas.height = Math.round(rect.height * dpr);
@@ -652,7 +727,21 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
       observer.observe(wrap);
       resize();
 
-      return () => observer.disconnect();
+      const wheel = (e: WheelEvent) => {
+        if (interactionRef.current !== 'full' || e.ctrlKey) return;
+        e.preventDefault();
+        cancelAnimationFrame(animRef.current);
+        animRef.current = 0;
+        destinationRef.current = null;
+        const cam = cameraRef.current;
+        cam.zoom = Math.max(.7, Math.min(MAX_ZOOM, cam.zoom * Math.exp(-e.deltaY * .0018)));
+        scheduleDraw();
+      };
+      canvas.addEventListener('wheel', wheel, { passive: false });
+      return () => {
+        observer.disconnect();
+        canvas.removeEventListener('wheel', wheel);
+      };
     }, []);
 
     useImperativeHandle(
@@ -724,7 +813,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
                 zoom: 10.5,
                 ...padTarget(),
               },
-              1200,
+              CAMERA_MOTION.markerFlyMs,
               true,
             );
           },
@@ -821,13 +910,12 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
     );
 
     const canInteract = () => interactionRef.current !== 'none';
-    const route = mobile && showLabels ? collectionRoute(markers, selectedMarkerId) : null;
-    const pickup = route && pinPositions.find((pin) => pin.marker.id === route.pickup.id);
-    const center = route && pinPositions.find((pin) => pin.marker.id === route.center.id);
     const endPointer = ({ pointerId }: { pointerId: number }) => {
       const touches = touchesRef.current;
       if (draggingRef.current?.id === pointerId) draggingRef.current = null;
-      if (touches.delete(pointerId) && touches.size === 1) {
+      if (!touches.delete(pointerId)) return;
+      if (!touches.size) sharpenGround();
+      if (touches.size === 1) {
         const remaining = touches.entries().next().value;
         if (remaining) draggingRef.current = { id: remaining[0], ...remaining[1] };
       }
@@ -846,7 +934,10 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
           (e.target as Element).setPointerCapture(e.pointerId);
           if (mobile && e.pointerType === 'touch') {
             const touches = touchesRef.current;
-            if (!touches.size) suppressPickRef.current = false;
+            if (!touches.size) {
+              suppressPickRef.current = false;
+              touchOrigin.current = e.currentTarget.getBoundingClientRect();
+            }
             touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
             if (touches.size > 1) {
               for (const id of touches.keys()) {
@@ -876,7 +967,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
               const cam = cameraRef.current;
               const { w, h } = sizeRef.current;
               const { cx, cy, S } = viewportOf(cam, w, h);
-              const rect = e.currentTarget.getBoundingClientRect();
+              const rect = touchOrigin.current;
               const x = (previous.x + other.x) / 2 - rect.left - cx;
               const y = (previous.y + other.y) / 2 - rect.top - cy;
               cam.zoom = Math.max(0.7, Math.min(MAX_ZOOM, cam.zoom * nextGap / previousGap));
@@ -937,28 +1028,16 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
               lat: Math.round(lat * 1e6) / 1e6,
             });
           }}
-          onWheel={(e) => {
-            if (interactionRef.current !== 'full') return;
-            e.preventDefault();
-            cameraRef.current.zoom = Math.max(
-              0.7,
-              Math.min(MAX_ZOOM, cameraRef.current.zoom * Math.exp(-e.deltaY * 0.0018)),
-            );
-            scheduleDraw();
-          }}
         />
 
-        {pickup && center && <MobileRoute key={pickup.marker.id} from={pickup} to={center} />}
         {showLabels && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-            {labelPositions.map(
-              (lbl) =>
-                lbl.visible && (
+            {SECTOR_LABELS.map(lbl => (
                   <div
                     key={lbl.name}
+                    ref={node => { if (node) labels.current.set(lbl.name, node); else labels.current.delete(lbl.name); }}
                     style={{
-                      left: `${lbl.left}px`,
-                      top: `${lbl.top}px`,
+                      left: 0, top: 0, visibility: 'hidden',
                       color: lbl.water ? '#8db5be' : '#a5c5cb',
                       letterSpacing: lbl.water ? '0.18em' : '0.11em',
                       textShadow: '0 1px 4px #071921',
@@ -967,23 +1046,23 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
                   >
                     {lbl.name}
                   </div>
-                ),
-            )}
+            ))}
           </div>
         )}
 
         {showLabels && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            {pinPositions.map(({ marker, left, top, visible }) => {
-              if (!visible) return null;
+            {markers.map(marker => {
               const statusMeta = MAP_STATUS_META[marker.status];
               const visual = markerVisual(marker);
               const isSelected = marker.id === selectedMarkerId;
-              const showLabel = marker.entityKind === 'collection' || isSelected || (!mobile && cameraRef.current.zoom < 4.5);
+              const showLabel = marker.entityKind === 'collection' || isSelected || !mobile;
 
               return (
                 <button
                   key={marker.id}
+                  ref={node => { if (node) pins.current.set(marker.id, node); else pins.current.delete(marker.id); }}
+                  data-kind={marker.entityKind}
                   type="button"
                   aria-label={`${marker.title} — ${statusMeta.label}`}
                   aria-pressed={isSelected}
@@ -991,7 +1070,7 @@ export const CartagenaCanvasFallback = forwardRef<MapCameraController, MapEngine
                     if (mobile && event.detail && suppressPickRef.current) return;
                     onSelectMarker(marker);
                   }}
-                  style={{ left, top: mobile ? top + 22 : top, zIndex: isSelected ? 20 : marker.entityKind === 'collection' ? 15 : 10 }}
+                  style={{ left: 0, top: 0, visibility: 'hidden', zIndex: isSelected ? 20 : marker.entityKind === 'collection' ? 15 : 10 }}
                   className="tp-map-pin pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full cursor-pointer flex-col items-center gap-1 select-none"
                 >
                   {showLabel && (

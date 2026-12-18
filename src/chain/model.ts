@@ -52,7 +52,7 @@ export const modules: Record<string, [string, string[]]> = {
   jornadas: ['Jornadas', env],
   finanzas: ['Finanzas', team],
   impacto: ['Impacto e informes', team],
-  pasaporte: ['Pasaporte anterior', roles.slice(2, 5)],
+  pasaporte: ['Pasaporte QR', roles.slice(2, 5)],
 };
 export const allowed = (list: string[] | undefined, role: string) =>
   !!list && (role === admin || list.includes(role));
@@ -393,7 +393,20 @@ export function ledger(rows: Entry[], root: Entry) {
     sale: value(received, 'accepted') * value(last(rows, root.id, 'acuerdo')?.data, 'price'),
   };
 }
+// Se conserva el orden de llegada para que last() siga tomando el evento más reciente.
+export function groupEvents(rows: Entry[]) {
+  const groups = new Map<string, Entry[]>();
+  for (const row of rows) {
+    if (!row.parent) continue;
+    const group = groups.get(row.parent);
+    if (group) group.push(row);
+    else groups.set(row.parent, [row]);
+  }
+  return groups;
+}
+
 export function summary(rows: Entry[], roots: Entry[]) {
+  const events = groupEvents(rows);
   const totals = {
     cost: 0,
     paid: 0,
@@ -409,7 +422,7 @@ export function summary(rows: Entry[], roots: Entry[]) {
     sale: 0,
   };
   for (const root of roots) {
-    const one = ledger(rows, root);
+    const one = ledger(events.get(root.id) ?? [], root);
     for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += one[k];
   }
   return totals;

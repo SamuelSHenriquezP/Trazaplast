@@ -128,13 +128,13 @@ export function JuryDemoGuide() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96 }}
             transition={{ duration: DURATION.base, ease: EASE_EDITORIAL }}
-            className="fixed right-4 bottom-20 z-50 max-h-[calc(100dvh-10rem)] w-[348px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-tp-line bg-tp-white/96 p-4 shadow-hud backdrop-blur-md md:bottom-5"
+            className="tour-guide fixed right-4 bottom-20 z-50 max-h-[calc(100dvh-10rem)] w-[348px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-tp-line bg-tp-white/96 p-4 shadow-hud backdrop-blur-md md:bottom-5"
           >
             <div className="flex items-center justify-between gap-2 border-b border-tp-line pb-2.5">
               <div className="flex items-center gap-1.5">
                 <Compass className="h-4 w-4 text-tp-ocean" />
                 <span className="text-xs font-bold text-tp-petrol">
-                  Modo Demo Guiada · Jurado
+                  Recorrido guiado
                 </span>
               </div>
               <div className="flex items-center gap-1">
@@ -159,6 +159,7 @@ export function JuryDemoGuide() {
             </div>
 
             <div className="mt-3 space-y-2.5">
+              <progress aria-label="Avance del recorrido" value={active.step} max={JURY_GOLDEN_PATH.length} />
               <AnimatePresence mode="wait">
                 <motion.div
                   key={active.step}

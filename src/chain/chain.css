@@ -6,12 +6,12 @@
 .chain .record {
   background: white;
   border: 1px solid var(--color-tp-line);
-  border-radius: 22px;
+  border-radius: 16px;
   padding: clamp(16px, 2vw, 26px);
   box-shadow: 0 6px 22px #14322f06;
 }
 .chain h2 {
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 700;
 }
 .chain small {
@@ -26,7 +26,9 @@
 .chain :is(input, select, button) {
   background: white;
   border: 1px solid var(--color-tp-line);
-  border-radius: 12px;
+  min-height: 41px;
+  border-radius: 9px;
+  transition: border-color .15s, background-color .15s;
   padding: 10px 14px;
   font-size: 14px;
   max-width: 100%;
@@ -48,12 +50,26 @@
 .chain a {
   color: var(--color-tp-ocean);
 }
-.chain button.primary {
-  background: var(--color-tp-petrol);
+.chain .primary {
+  background: #08746b;
   color: white;
+  border-color: transparent;
 }
-.chain button:hover {
-  border-color: var(--color-tp-coral);
+.chain button:not(:disabled):hover { border-color: #74aca3; background: #eff9f6 }
+.chain .primary:not(:disabled):hover { background: #095d54; color: white }
+.chain button:disabled { cursor: not-allowed; opacity: .6 }
+.chain a:hover { text-decoration: underline }
+.chain a.primary { padding: 10px 16px; border-radius: 9px; text-decoration: none }
+.chain :is(input,select) { border-color: #cad5da; color: #18343a }
+.chain .chain-entry p { color: var(--color-tp-muted); margin-top: 8px }
+.chain .chain-history summary { color: var(--color-tp-ocean) }
+.chain .chain-history dd { font-weight: 500 }
+.chain form.record > h2 { border-bottom: 1px solid var(--color-tp-line); padding-bottom: 14px }
+.chain form.record > div:last-child { flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--color-tp-line) }
+@media(max-width:767px) {
+  .chain .qr-download { width: 80px }
+  .chain :is(input,select) { font-size: 16px }
+  .chain :is(input,select,button,a.primary) { min-height: 44px }
 }
 .chain [role='alert'] {
   background: #fff3ea;

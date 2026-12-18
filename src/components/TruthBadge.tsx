@@ -21,7 +21,7 @@ export function TruthBadge({ kind, label, className = '' }: TruthBadgeProps) {
       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
         solid
           ? 'border border-solid border-tp-line bg-tp-sage text-tp-petrol'
-          : 'border border-dashed border-tp-muted/55 bg-tp-sand/70 text-tp-muted'
+          : 'border border-dashed border-tp-muted/55 bg-tp-sand/70 text-tp-petrol'
       } ${className}`}
     >
       <Icon

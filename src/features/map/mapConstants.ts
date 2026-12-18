@@ -255,10 +255,15 @@ export function detectWebGLSupport(): boolean {
   }
   try {
     const canvas = document.createElement('canvas');
-    const gl =
-      canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: true }) ||
-      canvas.getContext('webgl', { failIfMajorPerformanceCaveat: true });
-    return Boolean(gl);
+    const gl = canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+    if (!gl) return false;
+    // Algunos navegadores aceptan WebGL por software incluso con la opción anterior.
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const software = info && /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(
+      String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)),
+    );
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return !software;
   } catch {
     return false;
   }

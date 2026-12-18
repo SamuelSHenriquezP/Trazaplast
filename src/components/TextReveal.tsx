@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { useReducedMotion } from '@/lib/motion';
+import { motion } from 'motion/react';
 import { EASE_EDITORIAL } from '@/lib/motion';
 
 interface TextRevealProps {

@@ -142,11 +142,12 @@ function buildCoastalDayStyle(base: GeoJsonData, zones: GeoJsonData): StyleSpeci
         type: 'line',
         source: 'base',
         filter: layerFilter('land'),
+        layout: { 'line-join': 'round' },
         paint: {
           'line-color': MAP_COLORS.reefOuter,
-          'line-opacity': 0.46,
-          'line-blur': 12,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 24, 16, 52],
+          'line-opacity': 0.24,
+          'line-blur': 8,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 12, 16, 28],
         },
       },
       {
@@ -154,11 +155,12 @@ function buildCoastalDayStyle(base: GeoJsonData, zones: GeoJsonData): StyleSpeci
         type: 'line',
         source: 'base',
         filter: layerFilter('land'),
+        layout: { 'line-join': 'round' },
         paint: {
           'line-color': MAP_COLORS.reefMid,
           'line-opacity': 0.5,
           'line-blur': 5,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 10, 16, 24],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 6, 16, 14],
         },
       },
       {
@@ -657,9 +659,8 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
               el.style.display = showLabelsRef.current ? '' : 'none';
               el.style.opacity = showLabelsRef.current ? '1' : '0';
               el.textContent = spec.name;
-              const m = new MapLibreMarker({ element: el, anchor: 'center' })
-                .setLngLat(spec.coords)
-                .addTo(map);
+              const m = new MapLibreMarker({ element: el, anchor: 'center' }).setLngLat(spec.coords);
+              if (showLabelsRef.current) m.addTo(map);
               zoneLabelRefs.current.push(m);
             }
 
@@ -766,6 +767,8 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
       if (!map || !mapReady) return;
 
       for (const lbl of zoneLabelRefs.current) {
+        if (showLabels) lbl.addTo(map);
+        else lbl.remove();
         const el = lbl.getElement();
         el.style.display = showLabels ? '' : 'none';
         el.style.opacity = showLabels ? '1' : '0';
@@ -1246,7 +1249,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
               zoom: 16.8,
               pitch: 58,
               bearing: map.getBearing() + 14,
-              duration: cameraMs(950),
+              duration: cameraMs(CAMERA_MOTION.markerFlyMs),
               ...withPadding(),
             });
             onModeChangeRef.current(true);
@@ -1282,6 +1285,10 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
             const map = mapRef.current;
             if (!map) return;
             if (pose.padding) paddingRef.current = pose.padding;
+            if (opts?.duration === 0 && !showLabelsRef.current) {
+              map.jumpTo({ ...pose, padding: paddingRef.current });
+              return;
+            }
             const seq = beginCameraMove(map);
             const dur = cameraMs(opts?.duration ?? 1150);
             if (dur === 0) {
@@ -1320,11 +1327,11 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
               map.flyTo({
                 ...cam,
                 curve: 1.18,
-                duration: cameraMs(1250),
+                duration: cameraMs(CAMERA_MOTION.flyMs),
                 ...withPadding(),
               });
             } else {
-              map.easeTo({ ...cam, duration: cameraMs(700), ...withPadding() });
+              map.easeTo({ ...cam, duration: cameraMs(CAMERA_MOTION.easeMs), ...withPadding() });
             }
             onModeChangeRef.current(cam.pitch > 8);
             scheduleDriftAfterMove(seq);
@@ -1342,7 +1349,7 @@ export const MapLibreCartagena3D = forwardRef<MapCameraController, MapLibreEngin
             } else {
               map.easeTo({
                 padding,
-                duration: cameraMs(550),
+                duration: cameraMs(CAMERA_MOTION.paddingMs),
                 essential: true,
                 easing: EASE_OUT_CUBIC,
               });

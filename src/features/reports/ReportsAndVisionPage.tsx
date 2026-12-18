@@ -3,12 +3,15 @@ import { AnalysisPhoto, ScanOverlay } from './AnalysisPhoto';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { allowed, directionsTo, supply, env } from '@/chain/model';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   Camera,
   CheckCircle2,
-  Eye,
+  FlaskConical,
+  Recycle,
+  ScanEye,
+  ImageOff,
   FileCheck2,
   Image as ImageIcon,
   Layers,
@@ -17,6 +20,7 @@ import {
   RefreshCcw,
   ScanLine,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   Upload,
   ZoomIn,
@@ -26,7 +30,11 @@ import { Badge } from '@/components/Badge';
 import { Button, ButtonLink } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
-import { PageHeader } from '@/components/PageHeader';
+import bottle from './bottle.webp';
+// The simulated evidence follows the same JPEG data URL contract as a camera capture.
+import petSample from './sample-pet.jpg?inline';
+import glassSample from './sample-glass.jpg?inline';
+import lowResSample from './sample-low-res.jpg?inline';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { useToast } from '@/components/ToastProvider';
 import { TruthBadge } from '@/components/TruthBadge';
@@ -45,6 +53,12 @@ import {
 } from '@/types/domain';
 
 type VisionTab = 'escaner' | 'reporte' | 'laboratorio';
+const actionLabels: Record<VisionInspection['recommendedAction'], string> = {
+  disponible_recuperacion: 'Disponible para recuperación',
+  requiere_limpieza_previa: 'Requiere limpieza previa',
+  revision_especializada_riesgo: 'Requiere revisión especializada',
+  solicitar_nueva_foto: 'Se necesita otra foto',
+};
 const CENTRO_DEMO = { lat: 10.422245, lon: -75.550057 };
 
 function isInCartagena({ lon, lat }: Coordinates) {
@@ -56,41 +70,15 @@ function isUsableReportPhoto(inspection: VisionInspection | null) {
     !inspection.promptInjectionDetected && inspection.findings.some((item) => item.category === 'plastico'));
 }
 
-function buildDemoSamplePhoto(label: string, accent: string): string {
-  if (typeof document === 'undefined') return 'data:image/png;base64,iVBORw0KGgo=';
-  const c = document.createElement('canvas');
-  c.width = 640;
-  c.height = 420;
-  const ctx = c.getContext('2d');
-  if (!ctx) return 'data:image/png;base64,iVBORw0KGgo=';
-  const g = ctx.createLinearGradient(0, 0, 640, 420);
-  g.addColorStop(0, '#14322F');
-  g.addColorStop(1, '#263F43');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 640, 420);
-
-  ctx.fillStyle = accent;
-  ctx.globalAlpha = 0.25;
-  ctx.fillRect(90, 110, 270, 190);
-  ctx.globalAlpha = 0.85;
-  for (let i = 0; i < 6; i++) {
-    ctx.beginPath();
-    ctx.roundRect(115 + i * 38, 140 + (i % 2) * 28, 26, 92, 8);
-    ctx.fillStyle = i % 2 === 0 ? '#D9E8EB' : '#8FB8C5';
-    ctx.fill();
-  }
-  ctx.fillStyle = '#F5F6F0';
-  ctx.font = 'bold 18px Roboto, sans-serif';
-  ctx.fillText(`Muestra demostrativa · ${label}`, 28, 44);
-  ctx.font = '13px Roboto, sans-serif';
-  ctx.fillStyle = '#B9CEC3';
-  ctx.fillText('Cartagena de Indias · Fotografía de prueba local (sin cámara)', 28, 68);
-  return c.toDataURL('image/jpeg', 0.85);
+function demoSample(hint: string) {
+  if (/vidrio|riesgo|jeringa/i.test(hint)) return glassSample;
+  if (/borrosa|oscura|insuficiente/i.test(hint)) return lowResSample;
+  return petSample;
 }
 
 export function ReportsAndVisionPage() {
   const navigate = useNavigate();
-  const { state } = useLocation();
+  const { state, search } = useLocation();
   const draft = state?.reportDraft as
     | { coords: Coordinates; title: string; material: string; description: string }
     | undefined;
@@ -106,11 +94,17 @@ export function ReportsAndVisionPage() {
   } = useDemoRepository();
   const { applyStage, zones } = useMapCamera();
   const { notify } = useToast();
-  const aiProvider = useMemo(() => createAIProvider(), []);
+  const requested = new URLSearchParams(search).get('vista');
+  const tab: VisionTab = requested === 'laboratorio' || requested === 'escaner' || requested === 'reporte'
+    ? requested
+    : isPresentation || state?.newReport || draft || currentRole === 'CIUDADANO' ? 'reporte' : 'escaner';
 
-  const [tab, setTab] = useState<VisionTab>(
-    isPresentation || draft || currentRole === 'CIUDADANO' ? 'reporte' : 'escaner',
-  );
+  function setTab(view: VisionTab) {
+    const params = new URLSearchParams(search);
+    params.set('vista', view);
+    navigate({ search: params.toString() }, { state, replace: true });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -122,7 +116,7 @@ export function ReportsAndVisionPage() {
   const [scanPhotoUrl, setScanPhotoUrl] = useState<string | null>(null);
   const [scanExample, setScanExample] = useState(false);
   const [reportExample, setReportExample] = useState(false);
-  const [labExample, setLabExample] = useState(true);
+  const [labExample, setLabExample] = useState(isDemo);
   const [scanCoords, setScanCoords] = useState<Coordinates | null>(null);
   const [scanLocating, setScanLocating] = useState(false);
   const locationRequests = useRef({ scan: 0, report: 0 });
@@ -171,6 +165,11 @@ export function ReportsAndVisionPage() {
   const [labPhotoUrl, setLabPhotoUrl] = useState<string | null>(null);
   const [labHint, setLabHint] = useState('');
   const [labConsent, setLabConsent] = useState(false);
+  const labProvider = useMemo(() => createAIProvider(labExample), [labExample]);
+  const simulated = labProvider.modeName === 'demo_simulated';
+  const labResults = useRef<HTMLDivElement>(null);
+  const [customScenario, setCustomScenario] = useState(false);
+  const [labUploading, setLabUploading] = useState(false);
   const [labRunning, setLabRunning] = useState(false);
   const [labError, setLabError] = useState<string | null>(null);
 
@@ -548,20 +547,26 @@ export function ReportsAndVisionPage() {
     inspections.find((i) => i.id === selectedInspectionId) ?? inspections[0] ?? null;
 
   const handleRunDeepLab = async () => {
-    const photo = labPhotoUrl ?? buildDemoSamplePhoto(labHint || 'PET costero', '#E58A56');
+    if (!labConsent || labRunning || labUploading || (!labPhotoUrl && !simulated)) return;
+    const photo = isDemo && labExample ? demoSample(labHint) : labPhotoUrl;
+    if (!photo) return;
     setLabPhotoUrl(photo);
     setLabError(null);
     setLabRunning(true);
     try {
-      const res = await createAIProvider(labExample).analyzeImage({
+      const res = await labProvider.analyzeImage({
         imageDataUrl: photo,
         mode: 'deep_3_stage',
         consentAccepted: labConsent,
-        contextHint: labHint,
+        contextHint: simulated ? labHint : undefined,
       });
       saveVisionInspection(res);
       setSelectedInspectionId(res.id);
       setSelectedFindingId(res.findings[0]?.id ?? null);
+      requestAnimationFrame(() => {
+        labResults.current?.focus({ preventScroll: true });
+        labResults.current?.scrollIntoView({ block: 'start' });
+      });
       notify({
         tone: res.requiresSpecializedReview ? 'warning' : 'success',
         title: 'Inspección de 3 etapas completada',
@@ -608,58 +613,34 @@ export function ReportsAndVisionPage() {
   };
 
   return (
-    <motion.div {...pageTransition} className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
-      <PageHeader
-        eyebrow="TRAZAPLAST Vision · Campo y Ciudadanía"
-        title={isPresentation ? 'Del plástico al mapa' : 'Escáner Inteligente, Reportes y Laboratorio Visual'}
-        description={isPresentation ? undefined : 'Identifica materiales en una foto, reporta un punto de acumulación o revisa una inspección.'}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <TruthBadge
-              kind={aiProvider.modeName === 'live_backend' ? 'verified' : 'ai'}
-              label={
-                aiProvider.modeName === 'live_backend'
-                  ? 'Análisis visual disponible'
-                  : 'Vision en Modo Demostración'
-              }
-            />
-            <ButtonLink
-              to="/mapa"
-              variant="secondary"
-              size="sm"
-              icon={<MapPin className="h-4 w-4" />}
-            >
-              Ver en Mapa 3D
-            </ButtonLink>
-          </div>
-        }
-      />
-
+    <motion.div {...pageTransition} className="reports-page mx-auto max-w-[1380px] space-y-5 p-4 md:p-7">
+      <header className="vision-head">
+        <h1>Cámara y reportes</h1>
+        <Link to="/mapa"><MapPin size={17} />Mapa 3D</Link>
+      </header>
       <SegmentedControl
         ariaLabel="Secciones de escáner y reportes"
         layoutId={LAYOUT_IDS.panelTabs}
         value={tab}
         onChange={(v) => setTab(v as VisionTab)}
         options={[
-          { value: 'escaner', label: isPresentation ? 'Escáner' : 'Escáner y Cámara Asistida' },
-          { value: 'reporte', label: isPresentation ? 'Reportar plástico' : 'Reporte Ciudadano (3 pasos)' },
-          { value: 'laboratorio', label: isPresentation ? 'Laboratorio' : 'Laboratorio Visual (3 etapas)' },
+          { value: 'escaner', label: 'Escáner', icon: <ScanLine size={20} /> },
+          { value: 'reporte', label: 'Reportar', icon: <MapPin size={20} /> },
+          { value: 'laboratorio', label: 'Laboratorio', icon: <FlaskConical size={20} /> },
         ]}
       />
 
-      <AnimatePresence mode="wait">
-        <motion.div
+      <motion.div
           key={tab}
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0.5, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: DURATION.base, ease: EASE_EDITORIAL }}
+          transition={{ duration: DURATION.fast, ease: EASE_EDITORIAL }}
         >
           {tab === 'escaner' && (
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
+            <div className="scanner-workspace grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
               <div className="space-y-4">
                 <div className="relative overflow-hidden rounded-2xl border border-tp-line bg-[#0d2224] text-tp-bg">
-                  <div className="relative aspect-[16/10] w-full overflow-hidden">
+                  <div className="scanner-view relative aspect-[16/10] w-full overflow-hidden">
                     {cameraActive ? (
                       <video
                         ref={videoRef}
@@ -670,35 +651,30 @@ export function ReportsAndVisionPage() {
                         className="h-full w-full object-contain"
                       />
                     ) : scanPhotoUrl ? (
-                      <img
-                        src={scanPhotoUrl}
-                        alt="Captura de residuo para inspección"
-                        className="h-full w-full object-contain"
-                      />
+                      <>
+                        <img src={scanPhotoUrl} alt={scanExample ? 'Botellas de ejemplo en la playa' : 'Captura de residuo para inspección'}
+                          className="h-full w-full object-contain" />
+                        {scanExample && <span className="sample-label">Muestra simulada</span>}
+                      </>
                     ) : (
-                      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-                        <Camera className="h-10 w-10 text-tp-mist" />
-                        <p className="text-sm font-medium text-tp-bg">
-                          Activa la cámara en campo, sube una foto o carga una muestra local
-                        </p>
-                        <p className="max-w-sm text-xs text-tp-ice/75">
-                          Modo rápido (1 llamada) optimizado para exteriores. Siempre tienes
-                          opción de clasificar manualmente.
-                        </p>
+                      <div className="scanner-idle">
+                        <img src={bottle} alt="" />
+                        <strong>Enfoca el material</strong>
+                        <p>Usa buena luz y evita incluir rostros.</p>
                       </div>
                     )}
 
                     {scanLoading ? <ScanOverlay /> : <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-6 rounded-xl border-2 border-dashed border-tp-sage/65"
+                      className="vision-corners pointer-events-none absolute"
                     >
                       <span className="absolute top-2 left-2 rounded-md bg-tp-petrol/85 px-2 py-0.5 text-[10px] font-medium tracking-wider text-tp-sage uppercase">
-                        Marco de detección · Modo rápido
+                        Escáner rápido
                       </span>
                     </div>}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-tp-petrol/90 p-3">
+                  <div className="scan-actions">
                     <div className="flex flex-wrap items-center gap-2">
                       {cameraActive ? (
                         <>
@@ -734,18 +710,18 @@ export function ReportsAndVisionPage() {
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
                           disabled={scanLoading || scanUploading}
-                          className="hidden"
+                          className="sr-only"
                           onChange={handleUploadScanPhoto}
                         />
                       </label>
 
-                      <button
+                      {isDemo && <button
                         type="button"
                         disabled={scanLoading || scanUploading}
                         onClick={() => {
                           stopCamera();
                           resetPhotoLocation('scan');
-                          setScanPhotoUrl(buildDemoSamplePhoto('PET Bocagrande', '#E58A56'));
+                          setScanPhotoUrl(petSample);
                           setScanExample(true);
                           setScanFileName('muestra-pet-bocagrande.jpg');
                           setScanResult(null);
@@ -755,18 +731,9 @@ export function ReportsAndVisionPage() {
                         className="min-h-11 cursor-pointer rounded-xl border border-white/15 px-3 text-xs font-medium text-tp-ice transition-all hover:bg-white/10 active:scale-[0.98]"
                       >
                         Usar foto demo
-                      </button>
+                      </button>}
                     </div>
 
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      disabled={!scanPhotoUrl || !scanConsent || scanLoading || scanUploading || cameraActive || cameraStarting}
-                      icon={<ScanLine className="h-4 w-4" />}
-                      onClick={handleRunFastScan}
-                    >
-                      {scanLoading ? 'Analizando...' : 'Analizar con Vision'}
-                    </Button>
                   </div>
                 </div>
 
@@ -783,7 +750,7 @@ export function ReportsAndVisionPage() {
                   </p>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-tp-line bg-tp-white px-4 py-3 text-xs">
+                {scanPhotoUrl && !cameraActive && <div className="scan-options">
                   <label className="flex cursor-pointer items-center gap-2 text-tp-ink">
                     <input
                       type="checkbox"
@@ -799,10 +766,15 @@ export function ReportsAndVisionPage() {
                     type="text"
                     value={scanHint}
                     onChange={(e) => setScanHint(e.target.value)}
-                    placeholder="Prueba: escribe 'vidrio' o 'borrosa'"
-                    className="min-h-9 rounded-lg border border-tp-line bg-tp-bg px-2.5 text-xs text-tp-ink"
+                    aria-label="Contexto de la fotografía"
+                    placeholder="Contexto de la foto (opcional)"
+                    className="min-h-11 rounded-lg border border-tp-line bg-tp-bg px-3 text-sm text-tp-ink"
                   />
-                </div>
+                  <Button variant="primary" disabled={!scanConsent || scanLoading || scanUploading || cameraStarting}
+                    icon={<ScanLine size={19} />} onClick={handleRunFastScan}>
+                    {scanLoading ? 'Analizando…' : 'Analizar con Vision'}
+                  </Button>
+                </div>}
 
                 {scanResult && (
                   <Card tone="estimated" className="space-y-3">
@@ -908,12 +880,13 @@ export function ReportsAndVisionPage() {
 
                 <form onSubmit={handleSaveRecoveryLot} className="space-y-3 text-xs">
                   <div>
-                    <label className="mb-1 block font-medium text-tp-muted">
+                    <label htmlFor="lotMaterial" className="mb-1 block font-medium text-tp-muted">
                       Material {aiSuggestedFields && '(sugerido por IA — editable)'}
                     </label>
                     <input
                       type="text"
                       required
+                      id="lotMaterial"
                       value={lotMaterial}
                       onChange={(e) => setLotMaterial(e.target.value)}
                       className="min-h-12 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
@@ -922,22 +895,24 @@ export function ReportsAndVisionPage() {
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-1 block font-medium text-tp-muted">Color</label>
+                      <label htmlFor="lotColor" className="mb-1 block font-medium text-tp-muted">Color</label>
                       <input
                         type="text"
+                        id="lotColor"
                         value={lotColor}
                         onChange={(e) => setLotColor(e.target.value)}
                         className="min-h-12 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block font-medium text-tp-muted">
+                      <label htmlFor="lotWeightKg" className="mb-1 block font-medium text-tp-muted">
                         Peso estimado (kg)
                       </label>
                       <input
                         type="number"
                         min={0.001}
                         step="any"
+                        id="lotWeightKg"
                         value={lotWeightKg || ''}
                         onChange={(e) => setLotWeightKg(Number(e.target.value))}
                         className="tp-num min-h-12 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
@@ -946,19 +921,20 @@ export function ReportsAndVisionPage() {
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block font-medium text-tp-muted">
-                      Estado de limpieza (toca una opción)
-                    </label>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <p id="cleanliness-heading" className="mb-1.5 text-sm font-medium text-tp-muted">
+                      Estado de limpieza
+                    </p>
+                    <div className="cleanliness grid grid-cols-3 gap-1.5" role="group" aria-labelledby="cleanliness-heading">
                       {(
                         [
                           { value: 'limpio', label: 'Limpio' },
-                          { value: 'requiere_limpieza', label: 'Req. limpieza' },
+                          { value: 'requiere_limpieza', label: 'Requiere limpieza' },
                           { value: 'contaminado', label: 'Contaminado' },
                         ] as const
                       ).map((chip) => (
                         <button
                           key={chip.value}
+                          aria-pressed={lotCleanliness === chip.value}
                           type="button"
                           onClick={() => setLotCleanliness(chip.value)}
                           className={`min-h-12 cursor-pointer rounded-xl border px-2 text-xs font-medium transition-colors ${
@@ -973,16 +949,15 @@ export function ReportsAndVisionPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="mb-1 block font-medium text-tp-muted">Presentación</label>
-                      <input
-                        type="text"
-                        value={lotPresentation}
-                        onChange={(e) => setLotPresentation(e.target.value)}
-                        className="min-h-12 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
-                      />
-                    </div>
+                  <div>
+                    <label htmlFor="lotPresentation" className="mb-1 block font-medium text-tp-muted">Presentación</label>
+                    <input
+                      type="text"
+                      id="lotPresentation"
+                      value={lotPresentation}
+                      onChange={(e) => setLotPresentation(e.target.value)}
+                      className="min-h-12 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
+                    />
                   </div>
 
                   <Button
@@ -1001,14 +976,15 @@ export function ReportsAndVisionPage() {
           )}
 
           {tab === 'reporte' && (
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-              <Card className="min-w-0 space-y-5">
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+              <Card className={quick ? 'pickup-card' : 'min-w-0 space-y-5'}>
                 {quick ? (
-                  <QuickPickup onDetailed={() => setQuick(false)} sample={() => buildDemoSamplePhoto('Reporte Playa', '#397D9B')} />
+                  <QuickPickup onDetailed={() => { setQuick(false); window.scrollTo({ top: 0 }); }} sample={petSample} />
                 ) : <>
                 {isPresentation && reportStep === 1 && (
                   <Button size="sm" disabled={repAnalyzing || repPhotoLoading || cameraStarting} onClick={() => {
                     stopCamera();
+                    window.scrollTo({ top: 0 });
                     setQuick(true);
                   }}>Volver al reporte rápido</Button>
                 )}
@@ -1039,14 +1015,23 @@ export function ReportsAndVisionPage() {
 
                 {reportStep === 1 && (
                   <div className="space-y-4">
-                    <h2 className="text-base font-bold text-tp-ink">
-                      Paso 1 · Fotografía y descripción del punto
-                    </h2>
-                    <p className="text-sm text-tp-muted">
-                      {isPresentation
-                        ? 'Sube una foto para analizarla con Gemini. El punto de recolección de ejemplo está en el Centro Histórico y el acopio en Chambacú. Puedes cambiar la ubicación o tomar una foto con GPS.'
-                        : 'Toma una foto clara de los residuos. Al capturar se solicitará tu ubicación. Luego podrás ver el análisis y confirmar dónde está el material.'}
-                    </p>
+                    {!isPresentation && !cameraActive && !repPhotoUrl ? (
+                      <div className="photo-stage report-intro">
+                        <img src={bottle} alt="" />
+                        <div>
+                          <span><MapPin size={16} /> Reporte de campo</span>
+                          <h2>¿Encontraste plástico?</h2>
+                          <p>Al tomar la foto te pediremos la ubicación. Podrás confirmarla antes de enviar.</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <h2 className="text-base font-bold text-tp-ink">Foto y descripción del punto</h2>
+                    )}
+                    {isPresentation && (
+                      <p className="text-sm text-tp-muted">
+                        Al tomar la foto se solicitará tu ubicación. Puedes cambiar el punto de ejemplo del Centro Histórico antes de enviar el reporte.
+                      </p>
+                    )}
                     {cameraActive && (
                       <div className="overflow-hidden rounded-xl border border-tp-line bg-tp-petrol">
                         <video
@@ -1062,7 +1047,7 @@ export function ReportsAndVisionPage() {
                         </p>
                       </div>
                     )}
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="capture-actions flex flex-wrap items-center gap-3">
                       {cameraActive ? (
                         <Button
                           variant="primary"
@@ -1103,7 +1088,7 @@ export function ReportsAndVisionPage() {
                           disabled={repPhotoLoading || repAnalyzing}
                           onClick={() => {
                             stopCamera();
-                            setRepPhotoUrl(buildDemoSamplePhoto('Reporte Playa', '#397D9B'));
+                            setRepPhotoUrl(petSample);
                             resetPhotoLocation('report');
                             if (isPresentation && !draft?.coords) setReportLocation(CENTRO_DEMO, true);
                             setReportExample(true);
@@ -1164,9 +1149,10 @@ export function ReportsAndVisionPage() {
 
                     <div className="grid gap-3 sm:grid-cols-2 text-xs">
                       <div>
-                        <label className="mb-1 block font-medium text-tp-muted">Título breve</label>
+                        <label htmlFor="repTitle" className="mb-1 block font-medium text-tp-muted">Título breve</label>
                         <input
                           type="text"
+                          id="repTitle"
                           value={repTitle}
                           onChange={(e) => setRepTitle(e.target.value)}
                           placeholder="Ej. Acumulación de botellas junto al espolón"
@@ -1174,10 +1160,11 @@ export function ReportsAndVisionPage() {
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block font-medium text-tp-muted">
+                        <label htmlFor="repMaterial" className="mb-1 block font-medium text-tp-muted">
                           Material aparente
                         </label>
                         <select
+                          id="repMaterial"
                           value={repMaterial}
                           onChange={(e) => setRepMaterial(e.target.value)}
                           className="min-h-12 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-sm text-tp-ink"
@@ -1195,11 +1182,12 @@ export function ReportsAndVisionPage() {
                     </div>
 
                     <div className="text-xs">
-                      <label className="mb-1 block font-medium text-tp-muted">
+                      <label htmlFor="repDesc" className="mb-1 block font-medium text-tp-muted">
                         Descripción / referencia
                       </label>
                       <textarea
                         rows={2}
+                        id="repDesc"
                         value={repDesc}
                         onChange={(e) => setRepDesc(e.target.value)}
                         placeholder="Indica referencias de calle o acceso para recuperadores..."
@@ -1408,12 +1396,12 @@ export function ReportsAndVisionPage() {
                 </>}
               </Card>
 
-              <Card className="min-w-0 space-y-3">
+              <Card className="report-log min-w-0 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-tp-ink">
+                  <h3 className="text-base font-bold text-tp-ink">
                     Reportes registrados ({reports.length})
                   </h3>
-                  <span className="text-[11px] text-tp-muted">En vivo</span>
+                  <span className="text-[11px] text-tp-muted">{isPresentation ? 'Demo' : 'En vivo'}</span>
                 </div>
 
                 {reports.length === 0 ? (
@@ -1427,7 +1415,7 @@ export function ReportsAndVisionPage() {
                     {reports.map((rep) => (
                       <div
                         key={rep.id}
-                        className="rounded-xl border border-tp-line bg-tp-bg/60 p-3 text-xs"
+                        className="report-item"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="tp-num font-bold text-tp-petrol">{rep.code}</span>
@@ -1466,7 +1454,7 @@ export function ReportsAndVisionPage() {
                             state={{ focusPickup: rep.id }}
                             className="inline-flex items-center px-2 text-xs font-medium text-tp-ocean hover:underline"
                           >
-                            Ubicar →
+                            Ver en mapa
                           </Link>
                         </div>
                       </div>
@@ -1479,96 +1467,119 @@ export function ReportsAndVisionPage() {
 
           {tab === 'laboratorio' && (
             <div className="space-y-5">
-              <Card className="flex flex-wrap items-end justify-between gap-3">
-                <div className="flex flex-wrap items-end gap-3">
-                  <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-tp-line bg-tp-bg px-3 text-xs font-medium text-tp-ink hover:bg-tp-ice">
-                    <ImageIcon className="h-4 w-4 text-tp-ocean" />
-                    Cargar foto para 3 etapas
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = '';
-                        if (!f) return;
-                        try {
-                          const c = await validateAndCompressImage(f);
-                          setLabPhotoUrl(c.dataUrl);
-                          setLabExample(false);
-                          setLabConsent(false);
-                          setLabError(null);
-                        } catch (err) {
-                          notify({
-                            tone: 'error',
-                            title: 'Fotografía rechazada',
-                            description: err instanceof Error ? err.message : 'Archivo inválido.',
-                          });
-                        }
-                      }}
-                    />
-                  </label>
-
+              <section className="vision-lab" aria-label="Laboratorio visual">
+                <div className="photo-stage">
+                  {!labExample && labPhotoUrl
+                    ? <img className="selected-photo" src={labPhotoUrl} alt="Foto seleccionada" />
+                    : <img src={bottle} alt="" />}
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-tp-muted">
-                      Escenario de prueba (demo)
+                    <span><Sparkles size={15} /> Laboratorio visual</span>
+                    <h2>{labExample || !labPhotoUrl ? 'Identifica el plástico' : 'Foto lista'}</h2>
+                    <p>Revisa el material y sus riesgos.</p>
+                    <label className="upload-target">
+                      <ImageIcon size={18} />
+                      {labUploading ? 'Cargando…' : labExample || !labPhotoUrl ? 'Subir foto' : 'Cambiar foto'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        disabled={labRunning || labUploading}
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!f) return;
+                          setLabUploading(true);
+                          try {
+                            const c = await validateAndCompressImage(f);
+                            setLabHint('');
+                            setCustomScenario(false);
+                            setLabPhotoUrl(c.dataUrl);
+                            setLabExample(false);
+                            setLabConsent(false);
+                            setLabError(null);
+                          } catch (err) {
+                            notify({
+                              tone: 'error',
+                              title: 'Fotografía rechazada',
+                              description: err instanceof Error ? err.message : 'Archivo inválido.',
+                            });
+                          } finally {
+                            setLabUploading(false);
+                          }
+                        }}
+                      />
                     </label>
-                    <input
-                      type="text"
-                      value={labHint}
-                      onChange={(e) => setLabHint(e.target.value)}
-                      placeholder="Normal, 'vidrio' (riesgo) o 'borrosa'"
-                      className="min-h-11 rounded-xl border border-tp-line bg-tp-white px-3 text-xs text-tp-ink"
-                    />
                   </div>
-
-                  <label className="flex min-h-11 cursor-pointer items-center gap-1.5 text-xs text-tp-ink">
-                    <input
-                      type="checkbox"
-                      checked={labConsent}
-                      onChange={(e) => setLabConsent(e.target.checked)}
-                      className="h-4 w-4 accent-tp-ocean"
-                    />
-                    {isPresentation && !labExample ? 'Autorizo el envío de esta foto a Gemini para su análisis' : 'Consentimiento IA'}
-                  </label>
                 </div>
-
-                <Button
-                  variant="primary"
-                  disabled={!labConsent || labRunning}
-                  icon={<Eye className="h-4 w-4" />}
-                  onClick={handleRunDeepLab}
-                >
-                  {labRunning ? 'Ejecutando 3 etapas...' : 'Ejecutar análisis profundo (3 etapas)'}
-                </Button>
-                {labRunning && labPhotoUrl && <AnalysisPhoto url={labPhotoUrl} inspection={null} />}
-              </Card>
+                <div className="lab-tools">
+                  {labExample && simulated ? (
+                    <>
+                      <div className="lab-heading">
+                        <h2>Prueba una muestra</h2>
+                        <button type="button" aria-expanded={customScenario} aria-controls="lab-example"
+                          aria-label="Personalizar escenario" title="Personalizar escenario" disabled={labRunning || labUploading}
+                          onClick={() => setCustomScenario(value => !value)}>
+                          <SlidersHorizontal size={19} />
+                        </button>
+                      </div>
+                      <div className="lab-cases" role="group" aria-label="Escenario de prueba">
+                        {([
+                          ['', 'PET', Recycle],
+                          ['vidrio', 'Vidrio', AlertTriangle],
+                          ['borrosa', 'Borrosa', ImageOff],
+                        ] as const).map(([value, label, Icon]) => (
+                          <button key={label} type="button" disabled={labRunning || labUploading}
+                            aria-pressed={labHint === value} onClick={() => setLabHint(value)}>
+                            <Icon size={21} />{label}
+                          </button>
+                        ))}
+                      </div>
+                      <input hidden={!customScenario} type="text" id="lab-example" value={labHint}
+                        aria-label="Escenario personalizado" disabled={labRunning || labUploading}
+                        onChange={e => setLabHint(e.target.value)} placeholder="Describe tu ejemplo" />
+                    </>
+                  ) : (
+                    <>
+                      <h2>{labPhotoUrl ? 'Revisa tu fotografía' : 'Elige una fotografía'}</h2>
+                      <p>Evita rostros y datos personales. Usa una imagen JPG, PNG o WebP.</p>
+                      {!labExample && labPhotoUrl && <button type="button" className="lab-reset" disabled={labRunning || labUploading}
+                        onClick={() => { setLabPhotoUrl(null); setLabExample(isDemo); setLabConsent(false); setLabError(null); }}>
+                        {createAIProvider(true).modeName === 'demo_simulated' ? 'Volver a la muestra' : 'Quitar fotografía'}
+                      </button>}
+                    </>
+                  )}
+                  {(simulated || labPhotoUrl) && <>
+                    <label className="lab-permission">
+                      <input type="checkbox" checked={labConsent} disabled={labRunning || labUploading}
+                        onChange={(e) => setLabConsent(e.target.checked)} />
+                      {simulated ? 'Autorizo el análisis simulado' : isPresentation
+                        ? 'Autorizo el envío de esta foto a Gemini para su análisis'
+                        : 'Autorizo el análisis de esta foto con IA'}
+                    </label>
+                    <Button variant="primary" disabled={!labConsent || labRunning || labUploading}
+                      icon={<ScanEye size={20} />} onClick={handleRunDeepLab}>
+                      {labRunning ? 'Analizando…' : labExample ? 'Analizar muestra' : 'Analizar fotografía'}
+                    </Button>
+                  </>}
+                </div>
+                {labRunning && labPhotoUrl && <AnalysisPhoto url={labPhotoUrl} inspection={null} simulated={simulated} />}
+              </section>
 
               {labError && (
                 <div className="rounded-xl border border-tp-danger/40 bg-tp-danger/10 p-3 text-xs text-tp-danger">
-                  <strong>Error del servicio real de IA:</strong> {labError}
+                  <strong>No se pudo analizar la imagen.</strong> {labError}
                 </div>
               )}
 
-              {!activeInspection ? (
-                <EmptyState
-                  icon={Eye}
-                  title="Sin inspecciones en el laboratorio"
-                  description="Ejecuta un análisis profundo de 3 etapas o captura una foto en el Escáner para inspeccionar recuadros, riesgos y limitaciones."
-                  action={
-                    <Button variant="primary" size="sm" onClick={handleRunDeepLab}>
-                      Ejecutar primera inspección 3 etapas
-                    </Button>
-                  }
-                />
-              ) : (
-                <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
+              {activeInspection && (
+                <div ref={labResults} tabIndex={-1} aria-label="Resultado de la inspección" role="region"
+                  className="lab-results grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
                   <div className="space-y-4">
                     <Card padded={false} className="overflow-hidden">
-                      <div className="flex items-center justify-between border-b border-tp-line bg-tp-bg/70 px-4 py-2.5 text-xs">
+                      <div className="result-toolbar">
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-tp-ink">
-                            Visor de hallazgos aproximados
+                            Hallazgos aproximados
                           </span>
                           <TruthBadge kind={activeInspection.isSimulated ? 'simulated' : 'ai'} />
                         </div>
@@ -1612,20 +1623,23 @@ export function ReportsAndVisionPage() {
                           className="relative mx-auto w-full max-w-2xl origin-top-left transition-transform"
                           style={{ transform: `scale(${labZoom})` }}
                         >
-                          <img
-                            src={
-                              activeInspection.imageDataUrl ||
-                              buildDemoSamplePhoto('Inspección 3 etapas', '#E58A56')
-                            }
-                            alt="Fotografía inspeccionada"
-                            className="block w-full rounded-lg object-cover"
-                          />
-                          {activeInspection.findings.map((box) => {
+                          {activeInspection.imageDataUrl ? (
+                            <img
+                              src={activeInspection.imageDataUrl}
+                              alt={activeInspection.isSimulated ? 'Imagen de la simulación' : 'Fotografía inspeccionada'}
+                              className="block w-full rounded-lg object-cover"
+                            />
+                          ) : (
+                            <p className="py-8 text-center text-sm text-white">Imagen de la inspección no disponible</p>
+                          )}
+                          {activeInspection.imageDataUrl && activeInspection.findings.map((box, index) => {
                             const isRisk = box.category === 'riesgo';
                             const selected = selectedFindingId === box.id;
                             return (
                               <button
                                 key={box.id}
+                                aria-label={`${index + 1}. ${box.label}`}
+                                aria-pressed={selected}
                                 type="button"
                                 onClick={() => setSelectedFindingId(box.id)}
                                 style={{
@@ -1638,13 +1652,11 @@ export function ReportsAndVisionPage() {
                                   isRisk
                                     ? 'border-[#ff735f] bg-[#ff735f]/20'
                                     : selected
-                                      ? 'border-[#63DBF6] bg-[#63DBF6]/20'
-                                      : 'border-[#68F2A3] bg-[#68F2A3]/10'
+                                      ? 'border-[#b7d9e8] bg-[#b7d9e8]/20'
+                                      : 'border-[#b3e3cb] bg-[#b3e3cb]/10'
                                 }`}
                               >
-                                <span className="inline-block rounded-br-md bg-tp-petrol/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                                  {box.label}
-                                </span>
+                                <span className="finding-index" data-risk={isRisk}>{index + 1}</span>
                               </button>
                             );
                           })}
@@ -1652,41 +1664,11 @@ export function ReportsAndVisionPage() {
                       </div>
                     </Card>
 
-                    <Card className="space-y-3 text-xs">
-                      <h3 className="text-sm font-bold text-tp-ink">Bitácora de 3 etapas</h3>
-                      <div className="space-y-2">
-                        <div className="rounded-xl border border-tp-line bg-tp-bg/70 p-3">
-                          <p className="font-bold text-tp-petrol">1. Escena general</p>
-                          <p className="mt-0.5 text-tp-muted">
-                            {activeInspection.stage1SceneSummary}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-tp-line bg-tp-bg/70 p-3">
-                          <p className="font-bold text-tp-petrol">
-                            2. Recortes solapados (sin duplicación)
-                          </p>
-                          <p className="mt-0.5 text-tp-muted">
-                            {activeInspection.stage2CropsSummary}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-tp-line bg-tp-bg/70 p-3">
-                          <p className="font-bold text-tp-petrol">
-                            3. Revisión crítica determinista
-                          </p>
-                          <p className="mt-0.5 text-tp-muted">
-                            {activeInspection.stage3CriticalReview}
-                          </p>
-                        </div>
-                      </div>
-                    </Card>
-                  </div>
-
-                  <div className="space-y-4">
                     <Card tone="estimated" className="space-y-3 text-xs">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-bold text-tp-ink">Hallazgos y riesgos</h3>
                         <Badge tone={activeInspection.requiresSpecializedReview ? 'risk' : 'info'}>
-                          {activeInspection.recommendedAction.replace(/_/g, ' ')}
+                          {actionLabels[activeInspection.recommendedAction]}
                         </Badge>
                       </div>
 
@@ -1694,7 +1676,7 @@ export function ReportsAndVisionPage() {
                         <div className="rounded-xl border border-tp-danger/40 bg-tp-danger/10 p-3 text-tp-danger">
                           <p className="flex items-center gap-1.5 font-bold">
                             <AlertTriangle className="h-3.5 w-3.5" />
-                            Alertas de riesgo (prevalecen siempre)
+                            Riesgos detectados
                           </p>
                           <ul className="mt-1 list-disc pl-4">
                             {activeInspection.riskFlags.map((rf) => (
@@ -1705,9 +1687,10 @@ export function ReportsAndVisionPage() {
                       )}
 
                       <div className="space-y-1.5">
-                        {activeInspection.findings.map((f) => (
+                        {activeInspection.findings.map((f, index) => (
                           <button
                             key={f.id}
+                            aria-pressed={selectedFindingId === f.id}
                             type="button"
                             onClick={() => setSelectedFindingId(f.id)}
                             className={`w-full cursor-pointer rounded-xl border p-2.5 text-left ${
@@ -1716,8 +1699,8 @@ export function ReportsAndVisionPage() {
                                 : 'border-tp-line bg-tp-white'
                             }`}
                           >
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-tp-ink">{f.label}</span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-tp-ink">{index + 1}. {f.label}</span>
                               <Badge tone={f.category === 'riesgo' ? 'risk' : 'neutral'}>
                                 {f.category}
                               </Badge>
@@ -1728,7 +1711,7 @@ export function ReportsAndVisionPage() {
                       </div>
 
                       <div className="border-t border-tp-line pt-2">
-                        <p className="font-bold text-tp-ink">Limitaciones obligatorias</p>
+                        <p className="font-bold text-tp-ink">Límites del análisis</p>
                         <ul className="mt-1 list-disc space-y-1 pl-4 text-tp-muted">
                           {activeInspection.limitations.map((lim) => (
                             <li key={lim}>{lim}</li>
@@ -1736,12 +1719,28 @@ export function ReportsAndVisionPage() {
                         </ul>
                       </div>
                     </Card>
+                  </div>
+
+                  <div className="space-y-4">
+                    <Card className="inspection-log">
+                      <h3>Cómo se analizó la imagen</h3>
+                      {[
+                        ['Escena general', activeInspection.stage1SceneSummary],
+                        ['Revisión por zonas', activeInspection.stage2CropsSummary],
+                        ['Evaluación de riesgos', activeInspection.stage3CriticalReview],
+                      ].map(([name, summary], index) => (
+                        <details key={index}>
+                          <summary>{index + 1}. {name}</summary>
+                          <p>{summary?.replace(/^Etapa [1-3] [^:]+:\s*/, '')}</p>
+                        </details>
+                      ))}
+                    </Card>
 
                     <Card className="space-y-3 text-xs">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="flex items-center gap-1.5 text-sm font-bold text-tp-ink">
                           <FileCheck2 className="h-4 w-4 text-tp-petrol" />
-                          Revisión humana (ADMINISTRADOR)
+                          Revisión humana
                         </h3>
                         <Badge tone={currentRole === 'ADMINISTRADOR' ? 'success' : 'neutral'}>
                           Rol: {currentRole}
@@ -1763,7 +1762,9 @@ export function ReportsAndVisionPage() {
 
                       {currentRole === 'ADMINISTRADOR' ? (
                         <form onSubmit={handleSaveHumanReview} className="space-y-2.5">
+                          <label className="block" htmlFor="reviewDecision">Decisión</label>
                           <select
+                            id="reviewDecision"
                             value={reviewDecision}
                             onChange={(e) =>
                               setReviewDecision(
@@ -1781,14 +1782,18 @@ export function ReportsAndVisionPage() {
                               Enviar a inspección especializada en campo
                             </option>
                           </select>
+                          <label className="block" htmlFor="reviewMaterial">Material corregido</label>
                           <input
                             type="text"
+                            id="reviewMaterial"
                             value={reviewMaterial}
                             onChange={(e) => setReviewMaterial(e.target.value)}
                             placeholder="Material corregido (opcional)"
                             className="min-h-11 w-full rounded-xl border border-tp-line bg-tp-white px-3 text-xs text-tp-ink"
                           />
+                          <label className="block" htmlFor="reviewCleanliness">Estado de limpieza</label>
                           <select
+                            id="reviewCleanliness"
                             value={reviewCleanliness}
                             onChange={(e) =>
                               setReviewCleanliness(e.target.value as CleanlinessState)
@@ -1799,8 +1804,10 @@ export function ReportsAndVisionPage() {
                             <option value="requiere_limpieza">Requiere limpieza</option>
                             <option value="contaminado">Contaminado</option>
                           </select>
+                          <label className="block" htmlFor="reviewNotes">Observaciones</label>
                           <textarea
                             rows={2}
+                            id="reviewNotes"
                             value={reviewNotes}
                             onChange={(e) => setReviewNotes(e.target.value)}
                             placeholder="Observaciones de auditoría humana..."
@@ -1850,7 +1857,6 @@ export function ReportsAndVisionPage() {
             </div>
           )}
         </motion.div>
-      </AnimatePresence>
     </motion.div>
   );
 }

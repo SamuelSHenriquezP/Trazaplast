@@ -50,6 +50,19 @@ function fixture() {
   return { rows, add };
 }
 const place = { zone: 'Centro', lat: '10', lng: '-75' };
+it('conserva el último evento de cada lote al resumir historiales intercalados', () => {
+  const entry = (id: string, parent: string | null, kind: string, data: Data): Entry =>
+    ({ id, parent, kind, data, at, actor: 'a', readers: [], org: '' });
+  const roots = ['a', 'b', 'c'].map(id => entry(id, null, 'lote', {}));
+  const rows = [
+    ...roots,
+    entry('1', 'a', 'recepcion', { accepted: '14' }),
+    entry('2', 'b', 'recepcion', { accepted: '20' }),
+    entry('3', 'a', 'recepcion', { accepted: '16' }),
+    entry('4', 'otro', 'recepcion', { accepted: '100' }),
+  ];
+  expect(summary(rows, roots).accepted).toBe(36);
+});
 it('exige disponibilidad, separa responsables y calcula el ingreso por cobro', () => {
   const { rows, add } = fixture();
   const s = 'RECUPERADOR',

@@ -44,6 +44,20 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onKeyDown={event => {
+              const index = options.indexOf(option);
+              const target = ({
+                Home: 0,
+                End: options.length - 1,
+                ArrowRight: (index + 1) % options.length,
+                ArrowLeft: (index + options.length - 1) % options.length,
+              } as Record<string, number>)[event.key];
+              if (target === undefined) return;
+              event.preventDefault();
+              event.currentTarget.parentElement?.querySelectorAll('button')[target]?.focus();
+              onChange(options[target]!.value);
+            }}
             onClick={() => onChange(option.value)}
             className={`relative inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-[0.6rem] px-3 text-sm font-medium whitespace-nowrap transition-colors md:min-h-9 ${
               active ? 'text-tp-petrol' : 'text-tp-muted hover:text-tp-ink'

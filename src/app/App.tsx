@@ -1,12 +1,16 @@
+import { BrandLogo } from '@/components/BrandLogo';
+import { ArrowLeft, Camera, MapPin } from 'lucide-react';
 import { modules, allowed } from '@/chain/model';
 import { isPresentation } from '@/presentation';
 import { ChainProvider } from '@/chain/context';
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { Link, BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence, MotionConfig } from 'motion/react';
+import { MotionConfig } from 'motion/react';
+import { useReducedMotion } from '@/lib/motion';
+import './motion.css';
 import { LucideProvider } from 'lucide-react';
 import { ToastProvider } from '@/components/ToastProvider';
-import { MapCameraProvider } from '@/features/map/MapCameraContext';
+import { MapCameraProvider, useMapCamera } from '@/features/map/MapCameraContext';
 
 import { SpatialMapStage } from '@/features/map/SpatialMapStage';
 import { LandingPage } from '@/features/public/LandingPage';
@@ -30,7 +34,7 @@ const ReportsAndVisionPage = lazy(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="flex min-h-[55vh] items-center justify-center px-4">
+    <div role="status" className="route-pending flex min-h-[55vh] items-center justify-center px-4">
       <span className="tp-hud rounded-xl px-4 py-2 text-xs font-medium text-tp-muted">
         Cargando módulo operativo...
       </span>
@@ -39,39 +43,44 @@ function RouteLoadingFallback() {
 }
 
 function SignInGate() {
-  const [mode, setMode] = useState<'login' | 'register' | null>(null);
+  const { pathname, search } = useLocation();
+  const camera = pathname === '/reportes';
   return (
-    <main className="grid min-h-screen place-items-center bg-tp-bg px-5">
-      <section className="tp-surface w-full max-w-md space-y-5 p-7">
-        <Link to="/" className="font-bold text-tp-ocean">
-          Trazaplast
+    <main className="access-page">
+      <section>
+        <Link to="/" aria-label="Inicio de Trazaplast">
+          <BrandLogo variant="dark" height={40} />
         </Link>
-        <h1 className="text-2xl font-bold text-tp-petrol">Inicia sesión para continuar</h1>
-        <p className="text-sm text-tp-muted">
-          {import.meta.env.MODE === 'demo'
-            ? 'Usa una cuenta de demostración. Cada cuenta solo puede abrir las secciones de su rol.'
-            : 'Usa una cuenta con correo verificado. Tu rol determina a qué información puedes acceder.'}
-        </p>
-        <button
-          className="w-full rounded-xl bg-tp-petrol p-3 font-medium text-white"
-          onClick={() => setMode('login')}
-        >
-          Iniciar sesión
-        </button>
-        <button
-          type="button"
-          className="w-full rounded-xl border border-tp-line p-3 font-medium text-tp-petrol"
-          onClick={() => setMode('register')}
-        >
-          Crear cuenta
-        </button>
-        <Link to="/" className="block text-center text-sm text-tp-ocean">
-          Volver al inicio
-        </Link>
+        <div>
+          <span>
+            <MapPin size={17} /> Cartagena de Indias
+          </span>
+          <h2>Del punto de origen al destino del plástico.</h2>
+          <p>Registra material, coordina entregas y consulta los resultados de tu equipo.</p>
+        </div>
       </section>
-      {mode && <AuthModal open initialMode={mode} onClose={() => setMode(null)} />}
+      <div>
+        <div className="access-panel">
+          <Link className="inline-flex items-center gap-2 text-sm font-semibold text-tp-ocean" to="/">
+            <ArrowLeft size={16} /> Volver al inicio
+          </Link>
+          {camera && <div className="access-camera"><Camera size={20} /> Cámara y reportes</div>}
+          <h1>{camera ? 'Accede para usar la cámara' : 'Accede a Trazaplast'}</h1>
+          <p>{camera ? 'Al iniciar sesión volverás aquí. Tú decides cuándo activar la cámara.' : 'Usa tu correo verificado o crea una cuenta para comenzar.'}</p>
+          <AuthModal inline open onClose={() => {}} />
+          <a className="example-entry" href={'https://trazaplast-demo.web.app' + (camera ? '/reportes' + search : '/dashboard')}>
+            Explorar la demo sin cuenta
+          </a>
+        </div>
+      </div>
     </main>
   );
+}
+
+function MapLayer({ landing }: { landing: boolean }) {
+  const { engine } = useMapCamera();
+  if (landing && engine !== 'canvas') return null;
+  return <SpatialMapStage allowOperations={!landing} />;
 }
 
 function AppRoutes() {
@@ -81,49 +90,35 @@ function AppRoutes() {
   const role = isPresentation ? currentRole : authProfile?.role;
   const publicToken = /^\/pasaporte\/trzp-pub-[a-f0-9]{32}\/?$/.test(location.pathname);
   const restricted = !isPublic && !publicToken;
-  const needsMap = isPublic || (!!role && location.pathname === '/mapa');
-  const [mapMounted, setMapMounted] = useState(needsMap);
-  useEffect(() => {
-    if (needsMap) setMapMounted(true);
-  }, [needsMap]);
 
   if (restricted && authLoading) return <RouteLoadingFallback />;
   if (restricted && !role) return <SignInGate />;
   const section = location.pathname.split('/')[1]?.toLowerCase() || '';
-  if (
-    restricted &&
-    role &&
-    modules[section] &&
-    !allowed(modules[section][1], role)
-  )
+  if (restricted && role && modules[section] && !allowed(modules[section][1], role))
     return <Navigate to="/dashboard" replace />;
   const routes = (
     <Suspense fallback={<RouteLoadingFallback />}>
-      <AnimatePresence initial={false}>
-        <Routes location={location} key={location.pathname}>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/mapa" element={<OperationsMapPage />} />
-          <Route path="/reportes" element={<ReportsAndVisionPage />} />
-          <Route path="/mercado" element={<CollectionMarketPage />} />
-          <Route path="/pasaporte" element={<PassportPage />} />
-          <Route path="/pasaporte/:publicId" element={<PassportPage />} />
-          {Object.keys(modules)
-            .filter((m) => !['mapa', 'reportes', 'pasaporte', 'mercado'].includes(m))
-            .map((m) => (
-              <Route key={m} path={'/' + m} element={<ChainPage />} />
-            ))}
-          <Route path="/oportunidades" element={<Navigate to="/entregas" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </AnimatePresence>
+      <Routes location={location} key={location.pathname}>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/mapa" element={<OperationsMapPage />} />
+        <Route path="/reportes" element={<ReportsAndVisionPage />} />
+        <Route path="/mercado" element={<CollectionMarketPage />} />
+        <Route path="/pasaporte" element={<PassportPage />} />
+        <Route path="/pasaporte/:publicId" element={<PassportPage />} />
+        {Object.keys(modules)
+          .filter((m) => !['mapa', 'reportes', 'pasaporte', 'mercado'].includes(m))
+          .map((m) => (
+            <Route key={m} path={'/' + m} element={<ChainPage />} />
+          ))}
+        <Route path="/oportunidades" element={<Navigate to="/entregas" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </Suspense>
   );
 
   return (
     <>
-      {(mapMounted || needsMap) && (
-        <SpatialMapStage allowOperations={Boolean(role) && location.pathname === '/mapa'} />
-      )}
+      {(isPublic || section === 'mapa') && <MapLayer landing={isPublic} />}
       {isPublic || publicToken ? (
         routes
       ) : (
@@ -134,9 +129,10 @@ function AppRoutes() {
 }
 
 export function App() {
+  const reduced = useReducedMotion();
   return (
     <LucideProvider strokeWidth={1.75}>
-      <MotionConfig reducedMotion="user">
+      <MotionConfig reducedMotion="user" skipAnimations={reduced}>
         <DemoRepositoryProvider>
           <ToastProvider>
             <ChainProvider>

@@ -46,6 +46,7 @@ interface MapCameraContextValue {
   setIs3D: (is3D: boolean) => void;
   ready: boolean;
   markReady: () => void;
+  markUnloaded: () => void;
 
   // Datos y filtros territoriales compartidos entre Landing, Dashboard y Mapa
   zones: TerritorialZone[];
@@ -60,7 +61,7 @@ interface MapCameraContextValue {
   // Selección y marcado exacto
   selectedZoneId: string;
   selectedZone: TerritorialZone | null;
-  selectZone: (zone: TerritorialZone) => void;
+  selectZone: (zone: TerritorialZone, options?: { focus?: boolean }) => void;
   selectZoneById: (zoneId: string) => void;
   selectedMarkerId: string | null;
   selectedMarker: MapMarkerItem | null;
@@ -111,7 +112,10 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
   const [preferredEngine, setEngineState] = useState<'maplibre' | 'canvas'>('maplibre');
   const engine = webglAvailable ? preferredEngine : 'canvas';
   const [is3D, setIs3D] = useState(true);
-  const [ready, setReady] = useState(false);
+  const stageKey = isMobile ? 'mobile' : engine;
+  const [loadedStage, setLoadedStage] = useState<string | null>(null);
+  const ready = loadedStage === stageKey;
+  const markUnloaded = useCallback(() => setLoadedStage(null), []);
 
   const [activeCategory, setActiveCategory] = useState<ZoneCategory | 'all'>('all');
   const [layers, setLayers] = useState<MarkerLayers>(DEFAULT_LAYERS);
@@ -134,7 +138,7 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
       subtitle: demo ? 'Punto de referencia · Demo' : 'Centro de acopio', description: center.data.zone ?? '',
       isDemo: demo,
     }));
-    if (!centers.some((item) => /chambac/i.test(item.data.zone + ' ' + item.data.name))) pins.push({
+    if (demo && !centers.some((item) => /chambac/i.test(item.data.zone + ' ' + item.data.name))) pins.push({
       id: 'chambacu-referencia', sourceId: 'chambacu-referencia', entityKind: 'collection',
       title: 'Chambacú · punto de referencia', shortLabel: 'Chambacú', sectorId: 'chambacu',
       zoneCategory: 'zona_turistica', coords: CHAMBACU, status: 'pendiente_validacion',
@@ -305,7 +309,7 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
   );
 
   const markReady = useCallback(() => {
-    setReady(true);
+    setLoadedStage(stageKey);
     const pending = pendingStageRef.current;
     if (pending) {
       pendingStageRef.current = null;
@@ -317,15 +321,13 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
       queuedFocus.current(controllerRef.current);
       queuedFocus.current = null;
     }
-  }, [executeStage]);
+  }, [executeStage, stageKey]);
 
   const setEngine = useCallback((next: 'maplibre' | 'canvas') => {
-    setReady(false);
     setEngineState(next);
   }, []);
 
   const handleWebGLFailed = useCallback(() => {
-    setReady(false);
     setEngineState('canvas');
     notify({
       tone: 'warning',
@@ -338,9 +340,9 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const selectZone = useCallback(
-    (zone: TerritorialZone) => {
+    (zone: TerritorialZone, options?: { focus?: boolean }) => {
       setSelectedZoneId(zone.id);
-      focus((ctrl) => ctrl.flyToZone(zone));
+      if (options?.focus !== false) focus((ctrl) => ctrl.flyToZone(zone));
     },
     [focus],
   );
@@ -422,6 +424,7 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
       setIs3D,
       ready,
       markReady,
+      markUnloaded,
       zones,
       attribution,
       geoLoading,
@@ -463,6 +466,7 @@ export function MapCameraProvider({ children }: { children: ReactNode }) {
       is3D,
       ready,
       markReady,
+      markUnloaded,
       zones,
       attribution,
       geoLoading,

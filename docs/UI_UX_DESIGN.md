@@ -1,5 +1,7 @@
 # TRAZAPLAST — Diseño Integral de Interfaz UI/UX y Coreografía Espacial
 
+> Para el resumen, la navegación, la paleta y la tipografía prevalece la [revisión de la interfaz operativa](UI_OPERATIVA.md).
+
 > **Vigencia:** Esta especificación es la fuente de verdad visual y de experiencia de usuario de **Trazaplast**. Reemplaza la paleta oscura y los lineamientos visuales previos de la Sección 4 de `docs/SPEC.md`, manteniendo intacta la lógica de negocio, la trazabilidad y el modelo comercial definidos en `docs/SPEC.md` y `docs/RETO_COMERCIAL.md`.
 
 ---
@@ -127,15 +129,13 @@ La plataforma ofrece dos experiencias complementarias que comparten exactamente 
 
 ---
 
-## 5. Coreografía espacial 3D entre pantallas (`SpatialMapStage`)
-El mapa 3D de Cartagena no es una caja aislada que se destruye y recarga en cada ruta. Se implementa como un **escenario espacial persistente (`SpatialMapStage` + `MapCameraContext`)** compartido entre **MapLibre GL JS 3D** y su **fallback Canvas 2D**:
+## 5. Cámara y rendimiento entre pantallas
 
-- **Landing (`/`):** Toma aérea panorámica de Bocagrande, El Laguito y Centro Histórico (`pitch` inclinado) con una deriva orbital lentísima y sutil (pausada automáticamente al interactuar o con `prefers-reduced-motion`).
-- **Transición Landing → Mapa (`/mapa`):** Al pulsar *"Explorar el mapa"*, la capa editorial de la Landing se repliega (`opacity` + desplazamiento vertical corto) mientras la cámara 3D realiza un **vuelo cinematográfico continuo (`flyTo`)** hacia la ciudad y las cápsulas HUD entran en cascada (`stagger: 0.05s`).
-- **Transición Mapa ↔ Dashboard (`/dashboard`):** Sin desmontar el lienzo WebGL, la cámara reencuadra mediante `padding` animado desplazando ópticamente Cartagena hacia el **65 % izquierdo** mientras los 4 KPIs superiores y el panel operativo derecho (**35 %**) deslizan en su posición.
-- **Selección de zona o marcador:** La cámara ejecuta un vuelo curvo de aproximación a nivel de manzana con ajuste de `bearing` y `padding` lateral (evitando que el drawer tape el punto), activa un anillo de enfoque concéntrico y traza progresivamente la ruta Bézier hacia el gestor o comprador.
-- **Vistas operativas sin mapa protagonista (Reportar, Mercado, Lotes, Pasaporte, Paneles):** El escenario 3D realiza un suave alejamiento de profundidad bajo un velo translúcido (`#F5F6F0/94` + `backdrop-blur`) mientras la vista entra con `AnimatePresence`, eliminando parpadeos blancos.
-- **Regla de rendimiento y accesibilidad:** Animar solo `transform`, `opacity` y cámara; jamás recrear el contexto WebGL en navegación interna. Con `prefers-reduced-motion: reduce`, desactivar la deriva orbital, usar `jumpTo` inmediato y crossfades suaves de `150 ms`.
+- **Portada**. En escritorio con aceleración gráfica, `cityMesh` triangula los edificios, las calles y la costa una vez por montaje. `cityRenderer` actualiza la cámara con el desplazamiento. Al terminar el recorrido, el bucle se detiene. La portada no necesita cargar MapLibre.
+- **Mapa operativo**. En `/mapa` se carga MapLibre cuando el navegador lo admite. La cámara respeta el espacio del panel y se puede enfocar en una zona, marcador o ruta de recolección. Los filtros y la selección viven en `MapCameraContext`.
+- **Teléfono**. La versión 2D usa los datos de `cartagena-mobile.json`. El fondo se conserva con margen para arrastrar y ampliar. Los puntos y las etiquetas cambian de posición en el mismo fotograma. Al terminar el zoom se actualiza el detalle de la cartografía.
+- **Otros módulos**. Al cambiar al resumen, cámara, mercado u otro módulo sin mapa se libera el lienzo. Las operaciones se agrupan por registro para consultar los historiales sin volver a recorrer toda la lista por cada fila.
+- **Accesibilidad**. Con `prefers-reduced-motion: reduce`, la cámara salta directamente al encuadre elegido y se omiten las animaciones de entrada.
 
 ---
 
@@ -386,3 +386,15 @@ Toda animación debe aportar orientación espacial o retroalimentación funciona
   - Interpolación numérica con `AnimatedNumber` (`tabular-nums`) y barras de progreso fluidas.
   - Transiciones limpias de estado de lote y trazado progresivo de rutas en el mapa.
   - Todas las animaciones deben ser interrumpibles y degradarse de forma elegante con `prefers-reduced-motion: reduce`.
+
+### Comprobaciones de movimiento en la interfaz operativa
+
+Los tiempos del mapa y los paneles se definen en `src/lib/motion.ts`. Las entradas, respuestas al tacto y transiciones de estado se definen en `src/app/motion.css`. Las tarjetas de indicadores aparecen con 32 ms de separación y un retraso máximo de 96 ms. Las barras se interpolan durante 380 ms al cambiar de métrica. Los importes y pesos del resumen muestran el valor final desde el primer instante.
+
+- Al alternar entre Kg y COP, cada barra conserva su posición y sus dos segmentos. Cuando se vacían los resultados ambos segmentos vuelven a cero.
+- Al cambiar de módulo o de pestaña de cámara, la vista anterior deja de recibir eventos inmediatamente.
+- Al cerrar un formulario y volver a abrirlo, se debe poder escribir y desplazar la página sin que quede un fondo bloqueando los controles.
+- En el mapa móvil, el tirador permite arrastrar la ficha. El contenido conserva el desplazamiento vertical.
+- Con la página abierta, activar la reducción de movimiento del sistema y volver a cambiar de pestaña. La cámara debe saltar al destino y la interfaz debe mostrar el estado final de inmediato.
+
+Las pruebas de `tests/motion.test.ts` y `tests/overview.test.tsx` verifican la preferencia en caliente y la continuidad de las barras. El comportamiento de los gestos y las transiciones se comprueba en navegador.

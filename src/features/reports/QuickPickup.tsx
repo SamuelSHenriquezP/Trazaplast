@@ -7,6 +7,7 @@ import { pickupBlockReason } from '@/domain/vision/visionSchema';
 import { createAIProvider, validateAndCompressImage } from '@/services/ai/aiProvider';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 import type { VisionInspection } from '@/types/domain';
+import bottle from './bottle.webp';
 import { AnalysisPhoto } from './AnalysisPhoto';
 
 const locations = [
@@ -14,7 +15,7 @@ const locations = [
   { ...REFERENCE_LANDMARKS.bocagrande, name: 'Bocagrande', category: 'playa' },
 ] as const;
 
-export function QuickPickup({ onDetailed, sample }: { onDetailed: () => void; sample: () => string }) {
+export function QuickPickup({ onDetailed, sample }: { onDetailed: () => void; sample: string }) {
   const navigate = useNavigate();
   const { addReportPoint, saveVisionInspection } = useDemoRepository();
   const [place, setPlace] = useState<(typeof locations)[number]>(locations[0]);
@@ -58,7 +59,7 @@ export function QuickPickup({ onDetailed, sample }: { onDetailed: () => void; sa
     setResult(null);
     setStay(false);
     try {
-      const url = file ? (await validateAndCompressImage(file)).dataUrl : sample();
+      const url = file ? (await validateAndCompressImage(file)).dataUrl : sample;
       if (!mounted.current) return;
       setPhoto(url);
       const inspection = await createAIProvider(!file).analyzeImage({
@@ -98,8 +99,16 @@ export function QuickPickup({ onDetailed, sample }: { onDetailed: () => void; sa
   return (
     <section className="space-y-4" aria-label="Reporte rápido">
       {!busy && !pickup && <>
+        <div className="photo-stage">
+          <img src={bottle} alt="" />
+          <div>
+            <span><MapPin size={16} /> Reporte rápido</span>
+            <h2>¿Encontraste plástico?</h2>
+            <p>Elige el punto y sube una foto para marcarlo en el mapa.</p>
+          </div>
+        </div>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-bold text-tp-petrol">Punto de recolección de ejemplo</legend>
+          <legend className="text-sm font-bold text-tp-petrol">Punto de ejemplo</legend>
           <div className="grid grid-cols-2 gap-2">
             {locations.map((location) => (
               <button key={location.id} type="button" aria-pressed={place === location}
@@ -111,10 +120,9 @@ export function QuickPickup({ onDetailed, sample }: { onDetailed: () => void; sa
             ))}
           </div>
         </fieldset>
-        <div className="space-y-4 rounded-2xl border border-tp-line bg-tp-bg p-5 text-center">
-          <h2 className="text-lg font-bold text-tp-ink">¿Hay plástico para recoger?</h2>
-          <p id="upload-notice" className="mx-auto max-w-md text-sm text-tp-muted">
-            Gemini analizará la foto que elijas. Si identifica plástico sin señales de riesgo, marcaremos {place.name} en el mapa de esta demo. Evita rostros y datos personales.
+        <div className="pickup-upload">
+          <p id="upload-notice">
+            Gemini analizará tu foto. Si detecta plástico sin riesgos, marcará {place.name} en la demo. Evita rostros y datos personales.
           </p>
           <label className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl bg-tp-ocean px-5 text-sm font-bold text-white focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-tp-petrol">
             <Upload size={18} />Autorizar y subir foto
@@ -129,10 +137,10 @@ export function QuickPickup({ onDetailed, sample }: { onDetailed: () => void; sa
             <button type="button" className="text-sm font-medium text-tp-ocean underline underline-offset-4" onClick={() => void scan(null)}>
               Usar foto de ejemplo
             </button>
-            <p className="mt-1 text-xs text-tp-muted">La muestra usa un análisis simulado.</p>
+            <p className="text-sm text-tp-muted">Análisis simulado</p>
           </div>
         </div>
-        <Button variant="secondary" icon={<Camera size={17} />} onClick={onDetailed}>Cámara y reporte con GPS</Button>
+        <Button className="w-full" variant="secondary" icon={<Camera size={17} />} onClick={onDetailed}>Cámara y reporte con GPS</Button>
       </>}
       <div ref={viewer} className="scroll-mt-20 space-y-3">
         {busy && !photo && <p role="status">Preparando foto…</p>}

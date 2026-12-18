@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import { loadMapSources } from './cartagenaSources';
 import { collectionRoute } from './collectionRoute';
@@ -17,11 +17,7 @@ const MapLibreCartagena3D = lazy(() => {
 });
 const NO_MARKERS: MapMarkerItem[] = [];
 
-/**
- * Escenario espacial 3D persistente.
- * Vive montado a nivel de aplicación (fijo detrás de las rutas) para que el contexto
- * WebGL de MapLibre 3D y el fallback Canvas 2D nunca se desmonten ni parpadeen al navegar.
- */
+// El escenario se comparte entre la portada Canvas y el mapa operativo.
 export function SpatialMapStage({ allowOperations }: { allowOperations: boolean }) {
   const {
     controllerRef,
@@ -39,10 +35,12 @@ export function SpatialMapStage({ allowOperations }: { allowOperations: boolean 
     setIs3D,
     handleWebGLFailed,
     markReady,
+    markUnloaded,
     stageMode,
     ready,
   } = useMapCamera();
 
+  useLayoutEffect(() => markUnloaded, [markUnloaded]);
   const isMobile = useIsMobile();
   const pageZoomed = usePageZoomed();
   const isInteractive = allowOperations && stageMode === 'map';
@@ -61,6 +59,7 @@ export function SpatialMapStage({ allowOperations }: { allowOperations: boolean 
       className={`fixed inset-0 z-0 overflow-hidden bg-map-sea-deep ${
         isInteractive ? 'pointer-events-auto' : 'pointer-events-none'
       }`}
+      data-stage-mode={stageMode}
       aria-hidden={!isInteractive}
       inert={!isInteractive || pageZoomed}
     >

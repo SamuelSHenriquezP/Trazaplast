@@ -1,21 +1,35 @@
+import * as Tooltip from '@radix-ui/react-tooltip';
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { modules, allowed } from '@/chain/model';
 import { isPresentation } from '@/presentation';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
+  ArrowUpRight,
   BarChart3,
+  Boxes,
+  Building2,
   Camera,
+  ChevronRight,
+  ChevronsUpDown,
+  Factory,
+  FileCheck2,
   Globe2,
   Home,
   Layers,
   LayoutDashboard,
   MapPin,
+  Menu,
   QrCode,
-  ShoppingBag,
+  Search,
   Store,
+  Truck,
   User,
+  Wallet,
+  Waves,
+  type LucideIcon,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
 import { ButtonLink } from '@/components/Button';
@@ -29,40 +43,43 @@ import { LAYOUT_IDS, SPRING_TACTILE } from '@/lib/motion';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 import type { UserRole } from '@/types/domain';
 
-const icons = [
-  LayoutDashboard,
-  Globe2,
-  User,
-  MapPin,
-  Camera,
-  Layers,
-  Store,
-  ShoppingBag,
-  QrCode,
-  Layers,
-  Globe2,
-  Store,
-  BarChart3,
+const navigation: [string, [string, LucideIcon][]][] = [
+  [
+    'General',
+    [
+      ['dashboard', LayoutDashboard],
+      ['mapa', Globe2],
+      ['reportes', Camera],
+    ],
+  ],
+  [
+    'Operación',
+    [
+      ['fuentes', MapPin],
+      ['lotes', Boxes],
+      ['jornadas', Waves],
+      ['mercado', Store],
+      ['compradores', Factory],
+      ['compatibilidad', FileCheck2],
+      ['entregas', Truck],
+    ],
+  ],
+  [
+    'Gestión',
+    [
+      ['organizaciones', Building2],
+      ['finanzas', Wallet],
+      ['impacto', BarChart3],
+      ['pasaporte', QrCode],
+    ],
+  ],
 ];
-const SIDEBAR_GROUPS = [
-  {
-    label: 'Operación',
-    items: Object.entries(modules)
-      .filter(([key]) => key !== 'pasaporte')
-      .map(([key, [label, roles]], i) => ({
-        label,
-        roles,
-        to: '/' + key,
-        icon: icons[i] || Layers,
-      })),
-  },
-];
-const ROUTE_TITLES = Object.fromEntries(SIDEBAR_GROUPS[0]!.items.map((i) => [i.to, i.label]));
-/**
- * Shell Operativo de Trazaplast.
- * - Escritorio (>= 768px): sidebar fija 240px en Verde petróleo (#14322F) + barra superior compacta (56px).
- * - Móvil (< 768px): barra superior ligera + barra inferior fija de 5 accesos con botón central Escanear.
- */
+const normalize = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { currentUser, currentRole, isFirebaseLive, authProfile } = useDemoRepository();
@@ -73,7 +90,49 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const isMapCanvas = pathname === '/mapa';
 
-  const sectionTitle = ROUTE_TITLES[pathname] ?? 'Operaciones · Cartagena';
+  const [compact, setCompact] = useState(false);
+  const collapsed = compact && !isMapCanvas;
+  const [menu, setMenu] = useState(false);
+  const [query, setQuery] = useState('');
+  const sectionTitle = modules[pathname.split('/')[1] ?? '']?.[0] ?? 'Operaciones';
+  const groups = navigation.map(([label, links]) => ({
+    label,
+    items: links
+      .filter(([key]) => allowed(modules[key]?.[1], navRole))
+      .map(([key, Icon]) => ({
+        key,
+        Icon,
+        label: modules[key]![0],
+      })),
+  }));
+  const results = groups
+    .flatMap((g) => g.items)
+    .filter((i) => normalize(i.label).includes(normalize(query.trim())));
+  const openMenu = () => {
+    setQuery('');
+    setMenu(true);
+  };
+  useEffect(() => {
+    document.title = sectionTitle + ' · Trazaplast';
+    if (!window.location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
+    return () => {
+      document.title = 'Trazaplast · Cartagena';
+    };
+  }, [pathname, sectionTitle]);
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === 'k' &&
+        !document.querySelector('[aria-modal="true"],.entry-sheet')
+      ) {
+        e.preventDefault();
+        openMenu();
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
   const roleViewPicker = authProfile?.role === 'ADMINISTRADOR' && (
     <label className="block text-xs font-medium">
       Vista del menú
@@ -83,205 +142,216 @@ export function AppShell({ children }: { children: ReactNode }) {
         onChange={(event) => setRoleView(event.target.value as UserRole)}
       >
         <option value="ADMINISTRADOR">Todos los módulos</option>
-        {Object.entries(ROLE_LABELS).filter(([role]) => role !== 'ADMINISTRADOR').map(([role, label]) => (
-          <option key={role} value={role}>{label}</option>
-        ))}
+        {Object.entries(ROLE_LABELS)
+          .filter(([role]) => role !== 'ADMINISTRADOR')
+          .map(([role, label]) => (
+            <option key={role} value={role}>
+              {label}
+            </option>
+          ))}
       </select>
     </label>
   );
 
   return (
     <div
-      className={`relative z-10 flex min-h-screen flex-col ${
-        isMapCanvas ? 'pointer-events-none' : 'bg-tp-bg'
+      data-compact={collapsed}
+      className={`app-frame relative z-10 flex min-h-screen flex-col ${
+        isMapCanvas ? 'map-frame pointer-events-none' : 'bg-tp-bg'
       }`}
     >
+      <a className="tp-skip" href="#contenido">
+        Saltar al contenido
+      </a>
       <aside
         aria-label="Navegación operativa"
-        className="pointer-events-auto fixed inset-y-0 left-0 z-40 hidden w-[var(--size-sidebar)] flex-col justify-between overflow-y-auto border-r border-white/10 bg-tp-petrol text-tp-bg md:flex"
+        className="tp-rail pointer-events-auto fixed inset-y-0 left-0 z-40 hidden w-[var(--size-sidebar)] flex-col md:flex"
       >
-        <div>
-          <div className="flex h-[var(--size-topbar)] items-center border-b border-white/10 px-5">
-            <Link to="/" aria-label="Volver al inicio de Trazaplast">
-              <BrandLogo variant="dark" height={24} />
-            </Link>
-          </div>
-
-          <nav className="mt-4 flex flex-col gap-5 px-3" aria-label="Módulos principales">
-            {roleViewPicker}
-            {SIDEBAR_GROUPS.filter(
-              (group) => currentRole !== 'CIUDADANO' || group.label === 'Operación',
-            ).map((group) => (
-              <div key={group.label}>
-                <p className="mb-1.5 px-3 text-[10px] font-medium tracking-[0.1em] text-tp-bg/45 uppercase">
-                  {group.label}
-                </p>
-                <div className="flex flex-col gap-0.5">
-                  {group.items
-                    .filter((item) => allowed(item.roles, navRole))
-                    .map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <NavLink
-                          key={item.to}
-                          to={item.to}
-                          className={({ isActive }) =>
-                            `relative flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
-                              isActive
-                                ? 'text-tp-bg'
-                                : 'text-tp-bg/70 hover:bg-white/6 hover:text-tp-bg'
-                            }`
-                          }
-                        >
-                          {({ isActive }) => (
-                            <>
-                              {isActive && (
-                                <motion.span
-                                  layoutId={LAYOUT_IDS.navSidebar}
-                                  transition={SPRING_TACTILE}
-                                  className="absolute inset-0 rounded-xl bg-white/12"
-                                />
-                              )}
-                              {isActive && (
-                                <span
-                                  aria-hidden="true"
-                                  className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r-full bg-tp-sage"
-                                />
-                              )}
-                              <Icon className="relative z-10 h-4 w-4 shrink-0" />
-                              <span className="relative z-10 truncate">{item.label}</span>
-                            </>
-                          )}
-                        </NavLink>
-                      );
-                    })}
-                </div>
-              </div>
-            ))}
+        <Link to="/" className="tp-wordmark" aria-label="Volver al inicio de Trazaplast">
+          <BrandLogo variant={collapsed ? 'compact' : 'dark'} height={34} />
+        </Link>
+        <Tooltip.Provider delayDuration={250}>
+          <nav aria-label="Módulos principales" className="min-h-0 flex-1 overflow-y-auto">
+            {groups.map(
+              ({ label, items }) =>
+                items.length > 0 && (
+                  <div key={label}>
+                    <p>{label}</p>
+                    {items.map(({ key, label, Icon }) => (
+                      <Tooltip.Root key={key}>
+                        <Tooltip.Trigger asChild>
+                          <NavLink to={'/' + key} className={key === 'reportes' ? 'camera-destination' : undefined}>
+                            <Icon size={18} aria-hidden="true" />
+                            <span>{label}</span>
+                          </NavLink>
+                        </Tooltip.Trigger>
+                        {collapsed && (
+                          <Tooltip.Portal>
+                            <Tooltip.Content className="rail-tooltip" side="right" sideOffset={14}>
+                              {label}
+                            </Tooltip.Content>
+                          </Tooltip.Portal>
+                        )}
+                      </Tooltip.Root>
+                    ))}
+                  </div>
+                ),
+            )}
           </nav>
-        </div>
-
-        <div className="border-t border-white/10 p-4">
-          <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-            <p className="text-[11px] font-medium tracking-[0.06em] text-tp-sage uppercase">
-              {isPresentation ? 'Perfil de demostración' : 'Sesión activa'}
-            </p>
-            <p className="mt-1 truncate text-sm font-medium text-tp-bg">
-              {currentUser.displayName}
-            </p>
-            <p className="truncate text-xs text-tp-bg/65">{currentUser.organizationName}</p>
-          </div>
-
-          <Link
-            to="/"
-            className="mt-3 flex min-h-10 items-center gap-2 rounded-xl px-3 text-xs font-medium text-tp-bg/75 transition-colors hover:bg-white/8 hover:text-tp-bg"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Volver a portada pública
+        </Tooltip.Provider>
+        <div className="tp-account">
+          <Link to="/">
+            <ArrowLeft size={15} />
+            <span>Portada pública</span>
           </Link>
+          <button title="Perfil operativo" onClick={() => setProfileOpen(true)}>
+            <span aria-hidden="true" className="tp-avatar">
+              {currentUser.displayName.slice(0, 2).toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1 text-left">
+              <strong className="block truncate">{currentUser.displayName}</strong>
+              <span className="block truncate text-xs text-white/70">
+                {currentUser.organizationName ||
+                  (isPresentation ? 'Perfil de demostración' : ROLE_LABELS[currentRole])}
+              </span>
+            </span>
+            <ChevronsUpDown size={16} />
+          </button>
         </div>
       </aside>
-
-      <header className="pointer-events-auto fixed top-0 right-0 left-0 z-30 flex h-[var(--size-topbar)] items-center justify-between gap-3 border-b border-tp-line bg-tp-white/92 px-4 backdrop-blur-md md:left-[var(--size-sidebar)] md:px-6">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {isMapCanvas && <MapExit />}
-          <Link to="/" className={isMapCanvas ? 'shrink-0 max-[359px]:hidden md:hidden' : 'md:hidden'} aria-label="Trazaplast inicio">
-            <BrandLogo variant="light" height={22} />
+      <header className="tp-bar pointer-events-auto fixed top-0 right-0 left-0 z-30 flex h-[var(--size-topbar)] items-center justify-between gap-2 border-b border-tp-line bg-white px-3 md:left-[var(--size-sidebar)] md:px-6">
+        <div className="flex min-w-0 items-center gap-2">
+          {isMapCanvas ? (
+            <MapExit />
+          ) : (
+            <button
+              type="button"
+              className="rail-toggle hidden md:grid"
+              aria-label={compact ? 'Expandir menú' : 'Contraer menú'}
+              onClick={() => setCompact((v) => !v)}
+            >
+              {compact ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            </button>
+          )}
+          <button
+            onClick={openMenu}
+            className="grid size-10 shrink-0 place-items-center md:hidden"
+            aria-label="Abrir menú"
+          >
+            <Menu size={21} />
+          </button>
+          <Link to="/" className={isMapCanvas ? 'hidden' : 'md:hidden'} aria-label="Trazaplast inicio">
+            <BrandLogo variant="dark" height={28} />
           </Link>
-          <span className="hidden text-xs font-medium tracking-[0.06em] text-tp-muted uppercase md:inline">
-            Cartagena de Indias
+          <span className="hidden items-center gap-2 text-sm font-medium text-tp-muted min-[1480px]:flex">
+            <MapPin size={16} /> Cartagena de Indias <ChevronRight size={14} />
           </span>
-          <span aria-hidden="true" className="hidden text-tp-line md:inline">
-            /
-          </span>
-          <span className="hidden truncate text-sm font-medium text-tp-ink md:inline">
+          <span className="hidden truncate text-sm font-semibold min-[1380px]:block">
             {sectionTitle}
           </span>
+          <button
+            onClick={openMenu}
+            className="tp-search hidden md:flex"
+            aria-keyshortcuts="Control+k Meta+k"
+          >
+            <Search size={16} />
+            <span className="sr-only lg:not-sr-only">Buscar módulo…</span>
+            <kbd aria-hidden="true" className="hidden lg:inline">
+              Ctrl K
+            </kbd>
+          </button>
         </div>
-
-        <div className="flex items-center gap-2.5">
-          {!isFirebaseLive && <JuryDemoGuide />}
+        <div className="flex shrink-0 items-center gap-2">
+          {(isPresentation || import.meta.env.MODE === 'demo') && (
+            <span className="tp-demo" title="Datos simulados">
+              Demo<span className="hidden min-[1380px]:inline"> · Datos simulados</span>
+            </span>
+          )}
+          {isPresentation && <JuryDemoGuide />}
+          {!isFirebaseLive && (
+            <div className="hidden lg:block">
+              <RoleSwitcher />
+            </div>
+          )}
           <button
             type="button"
-            onClick={() => isPresentation ? setProfileOpen(true) : setAuthModalOpen(true)}
+            onClick={() => (isPresentation ? setProfileOpen(true) : setAuthModalOpen(true))}
             aria-label={isPresentation ? 'Ver perfil de demostración' : 'Mi cuenta'}
-            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-tp-line bg-tp-white px-2.5 text-xs font-medium text-tp-petrol hover:bg-tp-ice"
+            className="hidden min-h-10 items-center gap-2 rounded-lg border border-tp-line px-3 text-sm font-medium hover:bg-tp-ice md:flex"
           >
-            <User className="h-3.5 w-3.5 text-tp-ocean" />
-            <span className="hidden sm:inline">
-              {isPresentation ? 'Perfil' : authProfile ? authProfile.displayName : 'Mi cuenta'}
-            </span>
+            <User size={16} />
+            {isPresentation ? 'Perfil' : 'Mi cuenta'}
           </button>
-          <TruthBadge
-            kind={authProfile ? 'verified' : 'declared'}
-            label={
-              isPresentation || import.meta.env.MODE === 'demo'
-                ? isMapCanvas ? 'Demo' : 'Demo · Datos simulados'
-                : authProfile
-                  ? 'Sesión verificada'
-                  : 'Sin sesión'
-            }
-            className={isMapCanvas ? 'max-[389px]:!hidden' : 'hidden sm:inline-flex'}
-          />
-          {!isFirebaseLive && <div className="hidden lg:block"><RoleSwitcher /></div>}
         </div>
       </header>
 
+      <Modal open={menu} onClose={() => setMenu(false)} title="Ir a un módulo">
+        <input
+          type="search"
+          autoFocus
+          aria-label="Buscar módulo"
+          value={query}
+          placeholder="Buscar módulo…"
+          className="mb-3 min-h-11 w-full rounded-lg border border-tp-line px-3"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') document.querySelector<HTMLAnchorElement>('#module-list a')?.click();
+          }}
+        />
+        <nav id="module-list" className="max-h-[54dvh] overflow-y-auto p-1">
+          {results.map(({ key, Icon, label }) => (
+            <NavLink
+              key={key}
+              to={'/' + key}
+              onClick={() => setMenu(false)}
+              className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-tp-bg aria-[current=page]:bg-tp-ice"
+            >
+              <Icon size={17} />
+              {label}
+              <ArrowUpRight size={14} className="ml-auto" />
+            </NavLink>
+          ))}
+          {!results.length && (
+            <p role="status" className="p-3 text-sm text-tp-muted">
+              No se encontraron módulos.
+            </p>
+          )}
+        </nav>
+      </Modal>
+
       <main
+        id="contenido"
+        tabIndex={-1}
         className={`flex-1 pt-[var(--size-topbar)] md:pl-[var(--size-sidebar)] ${
           isMapCanvas
             ? 'h-dvh overflow-hidden pb-[calc(var(--size-bottomnav)+env(safe-area-inset-bottom))] md:h-screen md:pb-0'
             : 'pb-[calc(var(--size-bottomnav)+env(safe-area-inset-bottom)+1.5rem)] md:pb-8'
         }`}
       >
-        {!isMapCanvas && (
-          <nav className="flex gap-2 overflow-x-auto p-3 md:hidden">
-            {SIDEBAR_GROUPS[0]!.items
-              .filter((i) => allowed(i.roles, navRole))
-              .map((i) => (
-                <Link
-                  className="shrink-0 rounded-full bg-white px-3 py-2 text-xs text-tp-petrol"
-                  key={i.to}
-                  to={i.to}
-                >
-                  {i.label}
-                </Link>
-              ))}
-          </nav>
-        )}
         {children}
       </main>
 
       <nav
         aria-label="Navegación móvil"
-        className="pb-safe pointer-events-auto fixed inset-x-0 bottom-0 z-40 border-t border-tp-line bg-tp-white/95 backdrop-blur-md md:hidden"
+        className="mobile-dock pb-safe pointer-events-auto fixed inset-x-0 bottom-0 z-40 border-t border-tp-line bg-tp-white/95 backdrop-blur-md md:hidden"
       >
         <div className="mx-auto grid h-[var(--size-bottomnav)] max-w-md grid-cols-5 items-center px-1">
           <MobileNavItem to="/dashboard" label="Inicio" icon={Home} />
           <MobileNavItem to="/mapa" label="Mapa" icon={Globe2} />
 
-          <div className="flex justify-center">
-            <Link
-              to="/reportes"
-              aria-label="Escanear o reportar plástico"
-              className="group -mt-6 flex flex-col items-center"
-            >
-              <span className="grid h-14 w-14 place-items-center rounded-full border-4 border-tp-bg bg-tp-coral text-tp-petrol shadow-hud transition-transform active:scale-95">
-                <Camera className="h-6 w-6" />
-              </span>
-              <span className="mt-0.5 text-[11px] font-medium text-tp-petrol">Escanear</span>
-            </Link>
-          </div>
+          <MobileNavItem to="/reportes" label="Cámara" icon={Camera} />
 
           {!allowed(modules.lotes?.[1], currentRole) ? (
-            <MobileNavItem to="/" label="Portada" icon={Home} />
+            <MobileNavItem to="/mercado" label="Mercado" icon={Store} />
           ) : (
             <MobileNavItem to="/lotes" label="Lotes" icon={Layers} />
           )}
 
           <button
             type="button"
-            onClick={() => (isPresentation || authProfile ? setProfileOpen(true) : setAuthModalOpen(true))}
+            onClick={() =>
+              isPresentation || authProfile ? setProfileOpen(true) : setAuthModalOpen(true)
+            }
             aria-label="Perfil y rol activo"
             className="flex min-h-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl text-tp-muted transition-colors hover:text-tp-petrol"
           >
@@ -295,6 +365,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="space-y-4">
           {roleViewPicker}
           <div className="tp-surface-estimated p-4">
+            <p className="mb-3 truncate text-sm font-semibold">{currentUser.displayName}</p>
             <div className="flex items-center justify-between gap-2">
               <p className="tp-eyebrow">Rol activo</p>
               <TruthBadge kind={isFirebaseLive ? 'verified' : 'demo'} />
@@ -317,51 +388,18 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
           {!isFirebaseLive && (
             <div>
-              <p className="mb-1.5 text-xs font-medium text-tp-muted">
-                Cambiar rol de demostración
-              </p>
+              <p className="mb-1.5 text-xs font-medium text-tp-muted">Cambiar rol de demostración</p>
               <RoleSwitcher className="w-full" />
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2 pt-2">
-            <ButtonLink
-              to="/oportunidades"
-              variant="secondary"
-              size="sm"
-              onClick={() => setProfileOpen(false)}
-              icon={<Store className="h-4 w-4" />}
-            >
-              Oportunidades
-            </ButtonLink>
-            <ButtonLink
-              to="/pasaporte"
-              variant="secondary"
-              size="sm"
-              onClick={() => setProfileOpen(false)}
-              icon={<QrCode className="h-4 w-4" />}
-            >
-              Pasaporte QR
-            </ButtonLink>
-            <ButtonLink
-              to="/impacto"
-              variant="secondary"
-              size="sm"
-              onClick={() => setProfileOpen(false)}
-              icon={<BarChart3 className="h-4 w-4" />}
-            >
-              Impacto
-            </ButtonLink>
-            <ButtonLink
-              to="/"
-              variant="ghost"
-              size="sm"
-              onClick={() => setProfileOpen(false)}
-              icon={<ArrowLeft className="h-4 w-4" />}
-            >
-              Portada
-            </ButtonLink>
-          </div>
+          <a className="example-entry" href={isPresentation ? 'https://trazaplast.web.app/dashboard' : 'https://trazaplast-demo.web.app/dashboard'}
+            target="_blank" rel="noopener noreferrer">
+            {isPresentation ? 'Entrar a la aplicación real' : 'Ver la demo con datos de ejemplo'} <ArrowUpRight size={16} />
+          </a>
+          <ButtonLink to="/" variant="secondary" icon={<ArrowLeft size={16} />}>
+            Portada pública
+          </ButtonLink>
         </div>
       </Modal>
       <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
@@ -369,15 +407,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function MobileNavItem({
-  to,
-  label,
-  icon: Icon,
-}: {
-  to: string;
-  label: string;
-  icon: typeof Home;
-}) {
+function MobileNavItem({ to, label, icon: Icon }: { to: string; label: string; icon: typeof Home }) {
   return (
     <NavLink
       to={to}
@@ -393,11 +423,11 @@ function MobileNavItem({
             <motion.span
               layoutId={LAYOUT_IDS.navBottom}
               transition={SPRING_TACTILE}
-              className="absolute top-0 h-[2.5px] w-7 rounded-full bg-tp-ocean"
+              className="dock-active"
             />
           )}
-          <Icon className="h-5 w-5" />
-          <span className="truncate text-[11px] font-medium">{label}</span>
+          <Icon className="relative h-5 w-5" />
+          <span className="relative truncate text-[11px] font-medium">{label}</span>
         </>
       )}
     </NavLink>

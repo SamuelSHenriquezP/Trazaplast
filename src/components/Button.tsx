@@ -6,7 +6,7 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-tp-ocean text-white border border-tp-ocean hover:bg-[#2f6c87] hover:border-[#2f6c87]',
+    'bg-tp-ocean text-white border border-tp-ocean hover:bg-[#085f57] hover:border-[#085f57]',
   accent:
     'bg-tp-coral text-tp-petrol border border-tp-coral hover:bg-[#dc7d47] hover:border-[#dc7d47]',
   secondary:
@@ -29,7 +29,7 @@ export function buttonClasses(
   size: ButtonSize = 'md',
   extra = '',
 ): string {
-  return `inline-flex select-none items-center justify-center font-medium whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 ease-editorial active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:border-tp-line disabled:bg-tp-sand disabled:text-tp-inactive disabled:active:scale-100 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${extra}`;
+  return `inline-flex select-none items-center justify-center max-w-full font-semibold text-center whitespace-normal transition-[transform,background-color,border-color,color] duration-150 ease-editorial active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:border-tp-line disabled:bg-tp-sand disabled:text-tp-inactive disabled:active:scale-100 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${extra}`;
 }
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

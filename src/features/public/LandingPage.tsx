@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { isPresentation } from '@/presentation';
 import {
   AnimatePresence,
   motion,
-  useReducedMotion,
   useScroll,
-  useSpring,
-  useTransform,
+  useMotionValue,
 } from 'motion/react';
 import {
   ArrowRight,
@@ -34,10 +32,13 @@ import { useMapCamera } from '@/features/map/MapCameraContext';
 import { LANDING_CAMERA } from '@/features/map/mapConstants';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { formatCop, formatKg } from '@/lib/formatters';
-import { DURATION, EASE_EDITORIAL, LAYOUT_IDS, SPRING_TACTILE, editorialFold } from '@/lib/motion';
+import { useReducedMotion, EASE_EDITORIAL, LAYOUT_IDS, SPRING_TACTILE, editorialFold } from '@/lib/motion';
 import { useDemoRepository } from '@/services/repository/DemoRepository';
 
 import { StagePreviewMock } from './StagePreviewMock';
+import { FlightCamera, sampleFlight, smoothStep, type FlightFrame, type FlightStop } from './flight';
+import type { makeCityRenderer } from './cityRenderer';
+import './landing.css';
 
 interface JourneyStage {
   id: string;
@@ -147,9 +148,9 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
     metricValue: 'Bocagrande · El Laguito · Castillogrande',
     pose: {
       center: [-75.5542, 10.4055],
-      zoom: 15.65,
-      pitch: 64,
-      bearing: -44,
+      zoom: 15.36,
+      pitch: 58,
+      bearing: -32,
     },
   },
   {
@@ -164,9 +165,9 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
     metricValue: 'Sugerencia IA · Validación humana obligatoria',
     pose: {
       center: [-75.5445, 10.415],
-      zoom: 15.45,
-      pitch: 62,
-      bearing: 24,
+      zoom: 15.13,
+      pitch: 52,
+      bearing: 9,
     },
   },
   {
@@ -181,9 +182,9 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
     metricValue: 'Código único · Línea de tiempo sin datos privados',
     pose: {
       center: [-75.5488, 10.4222],
-      zoom: 15.85,
-      pitch: 65,
-      bearing: -16,
+      zoom: 15.58,
+      pitch: 58,
+      bearing: -12,
     },
   },
 ];
@@ -191,15 +192,20 @@ const FLIGHT_CHAPTERS: FlightChapter[] = [
 export function LandingPage() {
   const navigate = useNavigate();
   const { authProfile } = useDemoRepository();
-  const { applyStage, attribution, zones, selectZone, flyToPose, ready } = useMapCamera();
+  const { applyStage, attribution, zones, selectZone, flyToPose, ready: mapReady, engine, handleWebGLFailed } = useMapCamera();
+  const cityCanvas = useRef<HTMLCanvasElement>(null);
+  const renderer = useRef<ReturnType<typeof makeCityRenderer> | null>(null);
+  const [cityReady, setCityReady] = useState(false);
+  const direct = engine === 'maplibre';
+  const ready = direct ? cityReady : mapReady;
   const isMobile = useIsMobile();
   const reduced = useReducedMotion();
 
   const [activeStageId, setActiveStageId] = useState<string>(JOURNEY_STAGES[0]!.id);
   const [activeSpotId, setActiveSpotId] = useState<string>('overview');
   const [activeFlightId, setActiveFlightId] = useState<string>('hero');
-  const lastFlightRef = useRef('hero');
   const [onLightSheet, setOnLightSheet] = useState(false);
+  const [barHidden, setBarHidden] = useState(false);
 
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
 
@@ -207,125 +213,204 @@ export function LandingPage() {
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const chapterRefs = useRef<Record<string, HTMLElement | null>>({});
 
-  const { scrollYProgress, scrollY } = useScroll();
-  const progressX = useSpring(scrollYProgress, { stiffness: 260, damping: 32, restDelta: 0.001 });
-  const heroCopyY = useTransform(scrollY, [0, 520], [0, -68]);
-  const heroCopyOpacity = useTransform(scrollY, [0, 420], [1, 0.06]);
-
-  const computeLandingPadding = useCallback(() => {
-    const vw = window.innerWidth;
-    return isMobile
-      ? { top: 64, right: 12, bottom: 180, left: 12 }
-      : {
-          top: 48,
-          right: 16,
-          bottom: 48,
-          left: Math.min(340, Math.round(vw * 0.26)),
-        };
-  }, [isMobile]);
+  const { scrollYProgress } = useScroll();
+  const entered = useRef(false);
+  const heroOpacity = useMotionValue(1);
+  const shadeOpacity = useMotionValue(1);
+  const selectedCamera = useRef<FlightChapter['pose'] | null>(null);
+  const refreshFlight = useRef<() => void>(() => {});
 
   useEffect(() => {
+    const canvas = cityCanvas.current;
+    if (direct && canvas) {
+      const abort = new AbortController();
+      const fail = () => {
+        if (!abort.signal.aborted) handleWebGLFailed();
+      };
+      canvas.addEventListener('webglcontextlost', fail);
+      Promise.all([
+        import('./cityRenderer'),
+        fetch('/data/cartagena-local.json', { signal: abort.signal }).then(res => res.json()),
+      ]).then(([{ makeCityRenderer }, data]) => {
+        if (abort.signal.aborted) return;
+        renderer.current = makeCityRenderer(canvas, data);
+        setCityReady(true);
+      }).catch(fail);
+      return () => {
+        abort.abort();
+        canvas.removeEventListener('webglcontextlost', fail);
+        renderer.current?.dispose();
+        renderer.current = null;
+        setCityReady(false);
+      };
+    }
     applyStage({
       mode: 'landing',
-      padding: computeLandingPadding(),
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
       interaction: 'none',
       drift: false,
-    });
-  }, [applyStage, computeLandingPadding]);
+    }, { immediate: true });
+  }, [applyStage, direct, handleWebGLFailed, isMobile]);
 
   useEffect(() => {
-    let observer: IntersectionObserver | undefined;
-    const updateCamera = () => {
-      const middle = window.innerHeight * 0.5;
-      const sheetTop = sheetRef.current?.getBoundingClientRect().top ?? Infinity;
-      setOnLightSheet(sheetTop <= 76);
-      const crossesMiddle = (section: HTMLElement | null) => {
-        const bounds = section?.getBoundingClientRect();
-        return bounds && bounds.top <= middle && bounds.bottom > middle;
+    const hero = heroSectionRef.current;
+    const sheet = sheetRef.current;
+    if (!hero || !sheet) return;
+    const chapters = FLIGHT_CHAPTERS.map(chapter => ({
+      ...chapter, element: chapterRefs.current[chapter.id]!,
+    }));
+    let stops: FlightStop[] = [];
+    let overview: FlightFrame;
+    let height = 0;
+    let heroHeight = 0;
+    let sheetY = 0;
+    let animation = 0;
+    let lastTime = 0;
+    let changedAt = 0;
+    let intro = false;
+    let changingSpot = false;
+    let camera: FlightCamera | undefined;
+    let target: FlightFrame;
+    let lastId = '';
+    let light: boolean | undefined;
+    let directionY = 0;
+    let hidden = false;
+    setBarHidden(false);
+    let scrollDirty = true;
+
+    function measure() {
+      renderer.current?.resize();
+      const width = document.documentElement.clientWidth;
+      height = window.innerHeight;
+      heroHeight = hero!.offsetHeight;
+      const y = window.scrollY;
+      sheetY = sheet!.getBoundingClientRect().top + y;
+      const wide = width >= 1024;
+      const side = Math.min(580, width * .39);
+      const padding = wide
+        ? { top: 65, right: 24, bottom: 88, left: Math.round(width * .39) }
+        : { top: 54, right: 12, bottom: Math.min(220, height * .26), left: 12 };
+      const panorama = {
+        ...LANDING_CAMERA,
+        zoom: LANDING_CAMERA.zoom + (wide ? Math.max(-.28, Math.min(.22, Math.log2(width / 1450))) : -.55),
       };
-      const chapter = FLIGHT_CHAPTERS.find((item) =>
-        crossesMiddle(chapterRefs.current[item.id] ?? null),
-      );
-      const id = chapter?.id ?? (sheetTop <= middle ? 'sheet' : 'hero');
-      setActiveFlightId(id);
-      if (!ready) return;
-      if (lastFlightRef.current === id) return;
-      lastFlightRef.current = id;
+      overview = { ...panorama, padding };
+      stops = [{
+        id: 'hero', y: Math.max(0, heroHeight - height),
+        frame: { ...(selectedCamera.current ?? panorama), padding },
+      }, ...chapters.map(({ id, element, pose, align }) => ({
+        id,
+        y: element.getBoundingClientRect().top + y + (element.offsetHeight - height) / 2,
+        frame: {
+          ...pose,
+          padding: isMobile
+            ? { top: 72, right: 12, bottom: Math.min(height * .36, 270), left: 12 }
+            : { top: 72, right: align === 'right' ? side : 24, bottom: 72, left: align === 'left' ? side : 24 },
+        },
+      }))];
+      requestUpdate();
+    }
 
-      if (id === 'hero') {
-        setActiveSpotId('overview');
-        flyToPose(
-          { ...LANDING_CAMERA, padding: computeLandingPadding() },
-          { duration: reduced ? 0 : 500 },
-        );
-      } else if (chapter) {
-        const sidePad = Math.min(460, Math.round(window.innerWidth * 0.4));
-        flyToPose(
-          {
-            ...chapter.pose,
-            padding: isMobile
-              ? { top: 80, right: 16, bottom: 260, left: 16 }
-              : chapter.align === 'left'
-                ? { top: 72, right: 24, bottom: 72, left: sidePad }
-                : { top: 72, right: sidePad, bottom: 72, left: 24 },
-          },
-          { duration: reduced ? 0 : 560 },
-        );
+    function draw(now: number) {
+      animation = 0;
+      if (scrollDirty) {
+        scrollDirty = false;
+        const y = Math.max(0, window.scrollY);
+        if (y > 0) changingSpot = false;
+        const progress = Math.max(0, y - stops[0]!.y) / height;
+        if (hero!.inert !== (progress >= .42)) hero!.inert = progress >= .42;
+        heroOpacity.set(1 - smoothStep((progress - .02) / .40));
+        shadeOpacity.set(1 - smoothStep(progress / .68));
+        const stop = sampleFlight(stops, y, reduced);
+        const id = y + height / 2 >= sheetY ? 'sheet' : stop.id;
+        if (id !== lastId) {
+          lastId = id;
+          setActiveFlightId(id);
+        }
+        if (light !== (y >= sheetY - 76)) {
+          light = y >= sheetY - 76;
+          setOnLightSheet(light);
+        }
+        if (!light || Math.abs(y - directionY) > 28) {
+          const hide = light && y > directionY && y > sheetY + 40;
+          if (hide !== hidden) {
+            hidden = hide;
+            setBarHidden(hide);
+          }
+          directionY = y;
+        }
+        if (y >= stops[1]!.y && selectedCamera.current) {
+          selectedCamera.current = null;
+          setActiveSpotId('overview');
+          stops[0]!.frame = overview;
+        }
+        if (!ready || y >= sheetY) {
+          lastTime = 0;
+          return;
+        }
+        if (target === stop.frame && !lastTime) return;
+        if (!entered.current && !reduced && y === 0 && !selectedCamera.current) {
+          intro = true;
+          camera = new FlightCamera({
+            ...stop.frame, zoom: stop.frame.zoom - .16,
+            bearing: stop.frame.bearing + 6, pitch: stop.frame.pitch - 3,
+          });
+        } else if (y > 0 || selectedCamera.current) {
+          intro = false;
+        }
+        entered.current = true;
+        target = stop.frame;
+        changedAt = now;
       }
-    };
-    const observe = () => {
-      observer?.disconnect();
-      const middle = Math.floor(window.innerHeight / 2);
-      observer = new IntersectionObserver(updateCamera, {
-        rootMargin: `-${Math.max(0, middle - 1)}px 0px -${middle}px 0px`,
-      });
-      for (const element of [heroSectionRef.current, ...Object.values(chapterRefs.current), sheetRef.current]) {
-        if (element) observer.observe(element);
+      // Una sola actualización por fotograma. No se inicia otro vuelo al cambiar de capítulo.
+      const response = intro ? 100 : changingSpot ? 58 : 23;
+      const settle = !camera || reduced || now - changedAt > response * 9;
+      const frame = settle ? target : camera!.advance(target, lastTime ? now - lastTime : 16, response);
+      if (renderer.current) renderer.current.draw(frame);
+      else flyToPose(frame, { duration: 0 });
+      if (settle) {
+        camera = new FlightCamera(target);
+        changingSpot = false;
+        lastTime = 0;
+        intro = false;
+      } else {
+        lastTime = now;
+        animation = requestAnimationFrame(draw);
       }
-      updateCamera();
+    }
+
+    function requestUpdate() {
+      scrollDirty = true;
+      if (!animation) animation = requestAnimationFrame(draw);
+    }
+
+    refreshFlight.current = () => {
+      changingSpot = true;
+      intro = false;
+      measure();
     };
-    observe();
-    window.addEventListener('resize', observe, { passive: true });
+    const observer = new ResizeObserver(measure);
+    observer.observe(hero);
+    for (const chapter of chapters) observer.observe(chapter.element);
+    if (hero.nextElementSibling) observer.observe(hero.nextElementSibling);
+    window.addEventListener('scroll', requestUpdate, { passive: true });
+    window.addEventListener('resize', measure);
+    measure();
     return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', observe);
+      cancelAnimationFrame(animation);
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', requestUpdate);
     };
-  }, [flyToPose, computeLandingPadding, isMobile, ready, reduced]);
-
-  useEffect(() => {
-    const sheetTop = sheetRef.current?.firstElementChild;
-    if (!sheetTop) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry) setOnLightSheet(entry.boundingClientRect.top <= 76);
-    }, { rootMargin: '-76px 0px 0px 0px' });
-    observer.observe(sheetTop);
-    return () => observer.disconnect();
-  }, []);
+  }, [ready, reduced, isMobile, flyToPose, heroOpacity, shadeOpacity]);
 
   const handleSelectHeroSpot = (spotId: string) => {
+    const zone = zones.find((item) => item.id === spotId);
+    if (!zone && spotId !== 'overview') return;
     setActiveSpotId(spotId);
-    if (spotId === 'overview') {
-      applyStage(
-        {
-          mode: 'landing',
-          padding: computeLandingPadding(),
-          interaction: 'none',
-          drift: false,
-        },
-        { fly: true },
-      );
-      return;
-    }
-    const zone = zones.find((z) => z.id === spotId);
-    if (zone) {
-      applyStage({
-        mode: 'landing',
-        padding: computeLandingPadding(),
-        interaction: 'none',
-        drift: false,
-      });
-      selectZone(zone);
-    }
+    selectedCamera.current = zone?.camera ?? null;
+    if (zone) selectZone(zone, { focus: false });
+    refreshFlight.current();
   };
 
   const scrollToChapter = (id: string) => {
@@ -345,19 +430,19 @@ export function LandingPage() {
   return (
     <>
       <motion.div
-        style={{ scaleX: progressX }}
+        style={{ scaleX: scrollYProgress }}
         className="fixed top-0 right-0 left-0 z-50 h-[2px] origin-left bg-tp-ocean"
         aria-hidden="true"
       />
 
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-4 pt-4 sm:px-6 lg:px-8">
+      <header data-retracted={barHidden} className="public-bar pointer-events-none fixed inset-x-0 top-0 z-40 px-4 pt-4 sm:px-6 lg:px-8">
         <div
           className={`pointer-events-auto mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 transition-colors duration-300 sm:gap-4 ${
             onLightSheet ? 'tp-hud rounded-full px-3 sm:px-6' : 'border-b border-white/10 px-1 pb-2'
           }`}
         >
           <Link to="/" aria-label="Trazaplast inicio" className="shrink-0">
-            <BrandLogo variant={onLightSheet ? 'light' : 'dark'} height={26} />
+            <BrandLogo variant={onLightSheet ? 'light' : 'dark'} height={34} />
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-4">
@@ -413,13 +498,13 @@ export function LandingPage() {
             >
               {authProfile ? 'Mi cuenta' : 'Iniciar sesión'}
             </button>
-            <button
+            {authProfile ? <Link to="/dashboard" className="public-account">Mi panel</Link> : <button
               type="button"
               onClick={() => setAuthModalMode('register')}
               className="inline-flex min-h-10 cursor-pointer items-center whitespace-nowrap rounded-full bg-tp-ocean px-2.5 text-xs font-medium text-white transition-colors hover:bg-[#2f6c87] active:scale-[0.98] sm:px-4 sm:text-sm"
             >
               Regístrate
-            </button>
+            </button>}
             </>}
           </div>
         </div>
@@ -433,7 +518,7 @@ export function LandingPage() {
             exit={{ opacity: 0, x: 16 }}
             transition={{ duration: 0.3, ease: EASE_EDITORIAL }}
             aria-label="Paradas aéreas en Cartagena"
-            className="fixed top-1/2 right-4 z-30 hidden -translate-y-1/2 flex-col items-end gap-2 xl:flex"
+            className="flight-nav fixed top-1/2 right-4 z-30 hidden -translate-y-1/2 flex-col items-end gap-2 xl:flex"
           >
             {[
               { id: 'hero', label: '00 · Panorámica' },
@@ -475,36 +560,30 @@ export function LandingPage() {
         )}
       </AnimatePresence>
 
-      <motion.div {...editorialFold} className="relative z-10 flex min-h-screen flex-col">
+      {direct && <div className="flight-city" aria-hidden="true">
+        <canvas className="block size-full" ref={cityCanvas} />
+      </div>}
+      <motion.div aria-hidden="true" style={{ opacity: shadeOpacity }}
+        className="hero-shade pointer-events-none fixed inset-0 z-0" />
+      <motion.div {...editorialFold} className="landing relative z-10 flex min-h-screen flex-col overflow-x-clip">
         <section
           id="hero"
           ref={heroSectionRef}
           className="relative flex min-h-screen flex-col justify-between"
         >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background: isMobile
-                ? 'linear-gradient(180deg, rgba(20,50,47,0.72) 0%, rgba(20,50,47,0.22) 50%, rgba(20,50,47,0.78) 100%)'
-                : 'linear-gradient(90deg, rgba(20,50,47,0.76) 0%, rgba(20,50,47,0.34) 30%, rgba(20,50,47,0) 52%)',
-            }}
-          />
-
-          <div className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between gap-6 px-4 pt-20 pb-6 sm:px-6 md:pt-24 md:pb-7 lg:px-8">
+          <motion.div style={{ opacity: heroOpacity }}
+            className="hero-inner relative mx-auto flex w-full flex-1 flex-col justify-between gap-6 px-4 pt-20 pb-6 sm:px-6 md:pt-24 md:pb-7 lg:px-8">
             <div className="my-auto grid grid-cols-1 items-end gap-8 py-2 lg:grid-cols-12">
-              <motion.div
-                style={isMobile || reduced ? undefined : { y: heroCopyY, opacity: heroCopyOpacity }}
-                className="max-w-lg lg:col-span-6"
-              >
+              <div className="hero-copy lg:col-span-6">
+                <div className="hero-location"><MapPin size={15}/> Cartagena de Indias · Colombia</div>
                 <TextReveal
                   as="h1"
-                  className="font-display text-[clamp(2rem,3.8vw,3.5rem)] leading-[1.03] font-bold tracking-[-0.035em] text-white"
+                  className="hero-heading text-white"
                   lines={[
-                    'Conectamos el plástico',
-                    'recuperado con quienes',
+                    'El recorrido',
+                    'del plástico en',
                     <span key="l2" className="text-tp-sage">
-                      pueden aprovecharlo<span className="text-tp-coral">.</span>
+                      Cartagena<span className="text-tp-coral">.</span>
                     </span>,
                   ]}
                 />
@@ -515,43 +594,36 @@ export function LandingPage() {
                   transition={{ duration: 0.55, delay: 0.22, ease: EASE_EDITORIAL }}
                   className="mt-4 max-w-md text-[15px] leading-relaxed font-normal text-tp-ice/88 sm:text-base"
                 >
-                  Trazaplast articula fuentes de residuos, organizaciones de recicladores y
-                  compradores industriales mediante clasificación, trazabilidad y seguimiento de
-                  materiales en Cartagena.
+                  Reporta plástico en Cartagena, encuentra un centro de acopio y sigue cada lote desde la recolección hasta la entrega.
                 </motion.p>
 
                 <motion.div
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: 0.32, ease: EASE_EDITORIAL }}
-                  className="mt-8 flex flex-wrap items-center gap-3"
+                  className="hero-actions mt-8 flex flex-wrap items-center gap-3"
                 >
                   <ButtonLink
-                    to={isPresentation ? '/dashboard' : authProfile ? '/mapa' : '#recorrido'}
-                    onClick={
-                      isPresentation || authProfile
-                        ? undefined
-                        : (event) => {
-                            event.preventDefault();
-                            scrollToChapter('sheet');
-                          }
-                    }
+                    to={isPresentation ? '/dashboard' : '/reportes?vista=reporte'}
                     variant="accent"
                     size="lg"
-                    className="group min-h-14 rounded-full px-8 text-base font-bold shadow-hud"
-                    icon={<MapPin className="h-5 w-5" />}
+                    className="group min-h-14 rounded-full px-4 text-sm font-bold shadow-hud max-sm:w-full sm:px-8 sm:text-base"
+                    icon={isPresentation ? <MapPin size={20} /> : <Camera size={22} />}
                   >
-                    Explorar la plataforma
+                    {isPresentation ? 'Explorar la demo' : 'Reportar con la cámara'}
                     <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
                   </ButtonLink>
                   <Link
-                    to={isPresentation ? '/mercado' : '/organizaciones'}
-                    className="tp-glass-dark inline-flex min-h-14 items-center gap-2 rounded-full px-6 text-sm font-medium text-tp-bg transition-colors hover:bg-[#143847]/85 hover:text-white"
+                    to={isPresentation ? '/mercado' : '/dashboard'}
+                    className="tp-glass-dark inline-flex min-h-14 items-center justify-center gap-2 rounded-full px-6 max-sm:w-full text-sm font-medium text-tp-bg transition-colors hover:bg-[#143847]/85 hover:text-white"
                   >
-                    {isPresentation ? 'Ver mercado y acopio' : 'Vincular una organización'}
+                    {isPresentation ? 'Ver mercado y acopio' : authProfile ? 'Ir a mi panel' : 'Entrar a Trazaplast'}
                   </Link>
                 </motion.div>
-              </motion.div>
+                <a className="mode-switch" href={isPresentation ? 'https://trazaplast.web.app/' : 'https://trazaplast-demo.web.app/dashboard'}>
+                  {isPresentation ? 'Ir a la aplicación real' : 'Ver cómo funciona con datos de ejemplo'} <ArrowRight size={15} />
+                </a>
+              </div>
 
               <motion.div
                 initial={{ opacity: 0, y: 14 }}
@@ -569,6 +641,7 @@ export function LandingPage() {
                     return (
                       <button
                         key={spot.id}
+                        aria-pressed={active}
                         type="button"
                         onClick={() => handleSelectHeroSpot(spot.id)}
                         className={`relative cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
@@ -605,18 +678,18 @@ export function LandingPage() {
                 <ChevronDown className="h-3.5 w-3.5" />
               </button>
             </motion.div>
-          </div>
+          </motion.div>
         </section>
 
         <div className="relative">
-          <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
+          {isPresentation && <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
             <motion.div
               initial={reduced ? { opacity: 1 } : { opacity: 0, y: 18 }}
               whileInView={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
               viewport={{ once: true, amount: 0.2 }}
               transition={{ duration: 0.65, ease: EASE_EDITORIAL }}
             >
-              <SpotlightCard surface="dark" className="tp-glass-dark rounded-2xl">
+              <SpotlightCard surface="dark" className="demo-metrics tp-glass-dark rounded-2xl">
                 <div className="grid grid-cols-1 divide-y divide-white/12 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                   <div className="px-5 py-4 sm:px-6 sm:py-5">
                     <div className="flex items-center justify-between gap-2">
@@ -674,7 +747,7 @@ export function LandingPage() {
                 </div>
               </SpotlightCard>
             </motion.div>
-          </div>
+          </div>}
 
           {FLIGHT_CHAPTERS.map((chapter, idx) => {
             const fromLeft = chapter.align === 'left';
@@ -697,7 +770,7 @@ export function LandingPage() {
                     transition={{ duration: reduced ? 0 : 0.42, ease: EASE_EDITORIAL }}
                     className={`w-full max-w-md ${fromLeft ? 'mr-auto' : 'ml-auto'}`}
                   >
-                    <SpotlightCard surface="dark" className="tp-glass-dark rounded-3xl p-6 sm:p-8">
+                    <SpotlightCard surface="dark" className="flight-story tp-glass-dark rounded-3xl p-6 sm:p-8">
                       <span className="inline-flex items-center gap-2 text-[11px] font-medium tracking-[0.12em] text-tp-ice/85 uppercase">
                         <span className="tp-num rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-tp-bg">
                           {chapter.step}
@@ -756,7 +829,7 @@ export function LandingPage() {
               whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.25 }}
               transition={{ duration: 0.6, ease: EASE_EDITORIAL }}
-              className="grid grid-cols-1 items-end gap-6 border-b border-tp-line pb-8 md:grid-cols-12"
+              className="landing-intro grid grid-cols-1 items-end gap-6 border-b border-tp-line pb-8 md:grid-cols-12"
             >
               <div className="md:col-span-8">
                 <div className="flex items-baseline gap-3">
@@ -778,9 +851,9 @@ export function LandingPage() {
             <div
               role="tablist"
               aria-label="Etapas del recorrido del plástico"
-              className="mt-8 grid grid-cols-2 gap-2 sm:grid-cols-5"
+              className="journey-tabs mt-8 grid grid-cols-2 gap-2 sm:grid-cols-5"
             >
-              {JOURNEY_STAGES.map((stage) => {
+              {JOURNEY_STAGES.map((stage, index) => {
                 const Icon = stage.icon;
                 const active = stage.id === activeStage.id;
                 return (
@@ -788,7 +861,25 @@ export function LandingPage() {
                     key={stage.id}
                     type="button"
                     role="tab"
+                    id={`tab-${stage.id}`}
+                    aria-controls="stage-panel"
                     aria-selected={active}
+                    tabIndex={active ? 0 : -1}
+                    onKeyDown={(event) => {
+                      const count = JOURNEY_STAGES.length;
+                      const targets: Record<string, number> = {
+                        ArrowLeft: (index + count - 1) % count,
+                        ArrowRight: (index + 1) % count,
+                        Home: 0,
+                        End: count - 1,
+                      };
+                      const target = targets[event.key];
+                      if (target === undefined) return;
+                      const next = JOURNEY_STAGES[target]!;
+                      event.preventDefault();
+                      setActiveStageId(next.id);
+                      document.getElementById(`tab-${next.id}`)?.focus();
+                    }}
                     onClick={() => setActiveStageId(stage.id)}
                     className={`relative flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-2xl border px-4 py-3 text-left transition-colors ${
                       active
@@ -815,16 +906,16 @@ export function LandingPage() {
               })}
             </div>
 
-            <div className="mt-5">
-              <AnimatePresence mode="wait">
+            <div id="stage-panel" role="tabpanel" aria-labelledby={`tab-${activeStage.id}`} tabIndex={0} className="mt-5">
+              <AnimatePresence initial={false} mode="popLayout">
                 <motion.div
                   key={activeStage.id}
                   initial={{ opacity: 0, y: 12, scale: 0.99 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -6, scale: 0.99 }}
-                  transition={{ duration: DURATION.slow, ease: EASE_EDITORIAL }}
+                  exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.09 } }}
+                  transition={{ duration: reduced ? 0 : 0.2, ease: EASE_EDITORIAL }}
                 >
-                  <Card className="grid grid-cols-1 gap-6 md:grid-cols-12 md:p-8">
+                  <Card className="stage-details grid grid-cols-1 gap-6 md:grid-cols-12 md:p-8">
                     <div className="flex flex-col justify-between gap-6 md:col-span-7">
                       <div>
                         <div className="flex items-center gap-2">
@@ -857,7 +948,7 @@ export function LandingPage() {
                       </div>
                     </div>
 
-                    <div className="md:col-span-5">
+                    <div className="stage-preview md:col-span-5" data-stage={activeStage.id}>
                       <StagePreviewMock stageId={activeStage.id} />
                     </div>
                   </Card>
@@ -868,7 +959,7 @@ export function LandingPage() {
 
           <section id="ecosistema" className="border-t border-tp-line bg-tp-white py-16 md:py-24">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-              <div className="grid grid-cols-1 items-end gap-6 border-b border-tp-line pb-8 md:grid-cols-12">
+              <div className="landing-intro grid grid-cols-1 items-end gap-6 border-b border-tp-line pb-8 md:grid-cols-12">
                 <div className="md:col-span-8">
                   <div className="flex items-baseline gap-3">
                     <span className="tp-num text-sm font-light text-tp-ocean">02</span>
@@ -889,9 +980,9 @@ export function LandingPage() {
               <motion.div
                 initial={reduced ? undefined : { opacity: 0, y: 28, scale: 0.98 }}
                 whileInView={reduced ? undefined : { opacity: 1, y: 0, scale: 1 }}
-                viewport={{ once: true, amount: 0.18 }}
+                viewport={{ once: true, amount: 0.08 }}
                 transition={{ duration: 0.65, ease: EASE_EDITORIAL }}
-                className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-12"
+                className="role-grid mt-10 grid grid-cols-1 gap-4 lg:grid-cols-12"
               >
                 <SpotlightCard
                   surface="dark"
@@ -1021,7 +1112,7 @@ export function LandingPage() {
 
           <section
             aria-labelledby="cierre-portada"
-            className="border-t border-tp-line bg-tp-bg px-4 pb-20 pt-12 text-tp-petrol sm:px-6 md:pb-28"
+            className="sector-facts border-t border-tp-line bg-tp-bg px-4 pb-20 pt-12 text-tp-petrol sm:px-6 md:pb-28"
           >
             <div className="mx-auto max-w-7xl lg:px-2">
               <motion.header

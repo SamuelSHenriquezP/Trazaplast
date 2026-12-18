@@ -1,4 +1,5 @@
-import { useReducedMotion, type Transition, type Variants } from 'motion/react';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import type { Transition, Variants } from 'motion/react';
 
 /**
  * Presets de movimiento de Trazaplast.
@@ -6,7 +7,9 @@ import { useReducedMotion, type Transition, type Variants } from 'motion/react';
  * degrada con `prefers-reduced-motion` (MotionConfig reducedMotion="user" en App).
  */
 
-export { useReducedMotion };
+export function useReducedMotion() {
+  return useMediaQuery('(prefers-reduced-motion: reduce)');
+}
 
 export const EASE_EDITORIAL = [0.22, 1, 0.36, 1] as const;
 
@@ -115,11 +118,11 @@ export function drawerMotion(isMobile: boolean) {
 
 /** Parámetros de cámara (MapLibre y Canvas) — duraciones en milisegundos. */
 export const CAMERA_MOTION = {
-  flyMs: 1900,
+  flyMs: 950,
   flyCurve: 1.45,
-  easeMs: 750,
-  paddingMs: 700,
-  markerFlyMs: 1400,
+  easeMs: 580,
+  paddingMs: 380,
+  markerFlyMs: 780,
   driftDegPerSecond: 0.45,
 } as const;
 

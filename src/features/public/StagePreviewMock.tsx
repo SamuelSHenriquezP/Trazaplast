@@ -1,3 +1,4 @@
+import { useReducedMotion } from '@/lib/motion';
 import { motion } from 'motion/react';
 import {
   BadgeCheck,
@@ -16,6 +17,7 @@ import { DURATION, EASE_EDITORIAL } from '@/lib/motion';
  * Siempre etiquetadas como "Ilustración de flujo" para cumplir la regla de honestidad visual.
  */
 export function StagePreviewMock({ stageId }: { stageId: string }) {
+  const reduced = useReducedMotion();
   if (stageId === 'recuperacion') {
     return (
       <div className="flex h-full flex-col justify-between gap-4 rounded-2xl border border-tp-line bg-tp-bg p-5">
@@ -47,7 +49,7 @@ export function StagePreviewMock({ stageId }: { stageId: string }) {
               <motion.div
                 initial={{ width: 0 }}
                 animate={{ width: '68%' }}
-                transition={{ duration: 0.9, ease: EASE_EDITORIAL }}
+                transition={{ duration: reduced ? 0 : 0.9, ease: EASE_EDITORIAL }}
                 className="h-full rounded-full bg-tp-ocean"
               />
             </div>
@@ -84,8 +86,8 @@ export function StagePreviewMock({ stageId }: { stageId: string }) {
 
           <motion.div
             initial={{ y: 0, opacity: 0.4 }}
-            animate={{ y: [0, 56, 0], opacity: [0.4, 0.9, 0.4] }}
-            transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
+            animate={reduced ? { opacity: 0 } : { y: [0, 112, 0], opacity: [0.4, 0.9, 0.4] }}
+            transition={{ duration: 2.8, repeat: reduced ? 0 : 1, ease: 'easeInOut' }}
             className="pointer-events-none absolute inset-x-3 top-3 h-[1.5px] bg-tp-sage/80"
           />
 
@@ -131,7 +133,7 @@ export function StagePreviewMock({ stageId }: { stageId: string }) {
                 key={label}
                 initial={{ opacity: 0, x: -6 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: DURATION.base, delay: idx * 0.08, ease: EASE_EDITORIAL }}
+                transition={{ duration: reduced ? 0 : DURATION.base, delay: reduced ? 0 : idx * 0.08, ease: EASE_EDITORIAL }}
                 className="flex items-center justify-between text-xs"
               >
                 <span className="flex items-center gap-2 font-medium text-tp-ink">
@@ -227,7 +229,7 @@ export function StagePreviewMock({ stageId }: { stageId: string }) {
               <motion.div
                 initial={{ width: 0 }}
                 animate={{ width: `${bar.pct}%` }}
-                transition={{ duration: 0.85, ease: EASE_EDITORIAL }}
+                transition={{ duration: reduced ? 0 : 0.85, ease: EASE_EDITORIAL }}
                 className={`h-full rounded-full ${bar.color}`}
               />
             </div>

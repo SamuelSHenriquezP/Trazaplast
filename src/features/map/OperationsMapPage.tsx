@@ -388,7 +388,7 @@ export function OperationsMapPage() {
           drawerOpen ? 'right-3 md:right-[412px]' : 'right-3 md:right-4'
         }`}
       >
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+        <div className="map-tools pointer-events-auto flex flex-wrap items-center gap-2">
           {chambacu && (
             <Button size="sm" variant="primary" icon={<MapPin className="h-4 w-4" />} onClick={() => selectMarker(chambacu)}>
               Acopio Chambacú
@@ -439,7 +439,7 @@ export function OperationsMapPage() {
                     setSearchQuery('');
                   }
                 }}
-                placeholder="Buscar sector, punto o lat, lon..."
+                placeholder="Buscar sector o coordenadas…"
                 aria-label="Buscar sector, punto o coordenadas en Cartagena"
                 className="w-full bg-transparent text-sm text-tp-ink placeholder:text-tp-muted focus:outline-none"
               />

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { animate, useMotionValue, useReducedMotion } from 'motion/react';
+import { useReducedMotion } from '@/lib/motion';
+import { animate, useMotionValue } from 'motion/react';
 import { DURATION, EASE_EDITORIAL } from '@/lib/motion';
 
 interface AnimatedNumberProps {

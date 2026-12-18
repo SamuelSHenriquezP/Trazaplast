@@ -1,5 +1,7 @@
 # UI_CONTRACT — Trazaplast (Fases 1–5)
 
+> La [revisión de la interfaz operativa](UI_OPERATIVA.md) actualiza la navegación, la paleta, la tipografía y el resumen de estas fases. Consulta los valores actuales en `src/index.css`.
+
 > Contrato técnico de interfaz. Fuente de diseño: `docs/UI_UX_DESIGN.md`. Toda pantalla nueva en Fases 2–5 debe consumir estos tokens, primitivos y presets sin introducir colores, fuentes ni sombras ad hoc.
 
 ## 1. Tokens CSS (`src/index.css`)
@@ -40,4 +42,4 @@
 - **Variantes / helpers:** `fadeUp`, `staggerContainer`, `hudItem`, `editorialFold`, `pageTransition`, `veilTransition`, `drawerMotion(isMobile)`, `cameraMs(ms)`.
 - **`LAYOUT_IDS` reservados:** `navSidebar`, `navBottom`, `filterCategory`, `panelTabs`, `journeyStage`, `dateRange`.
 - **Accesibilidad:** `MotionConfig reducedMotion="user"` en `App.tsx`; `cameraMs` devuelve `0` y el drift orbital se detiene bajo `prefers-reduced-motion: reduce`.
-- **Cámara persistente (`useMapCamera`):** todas las rutas llaman `applyStage({ mode, padding, interaction, drift })` sobre `SpatialMapStage` sin desmontar el mapa.
+- **Cámara**. `useMapCamera` conserva la selección y los filtros. Solo se monta `SpatialMapStage` en el mapa operativo y en la versión Canvas de la portada. La versión WebGL de la portada utiliza su propia malla.

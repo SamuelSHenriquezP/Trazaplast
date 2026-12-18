@@ -9,7 +9,6 @@ import {
   admin,
   allowed,
   ALERT_ROLES,
-  CHAMBACU,
   classification,
   directionsTo,
   last,
@@ -23,16 +22,13 @@ import { formatCop, formatKg } from '@/lib/formatters';
 import { isPresentation } from '@/presentation';
 
 type View = 'all' | 'buyer' | 'center' | 'collector';
-const EXAMPLE_CATALOG = [
-  { label: 'PET · Botellas', kg: 120, price: 1500 },
-  { label: 'PEAD · Envases', kg: 60, price: 2100 },
-  { label: 'PP · Rígido', kg: 35, price: 1350 },
-];
-
 export default function CollectionMarketPage() {
   const { state, hash } = useLocation();
   const { rows, p, error, loading, reload, save, alerts = [], demo } = useChain();
+  const [materialQuery, setMaterialQuery] = useState('');
+  const [sort, setSort] = useState('default');
   const [view, setView] = useState<View>('all');
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [failure, setFailure] = useState('');
@@ -40,12 +36,16 @@ export default function CollectionMarketPage() {
   const [selected, setSelected] = useState(() => typeof state?.center === 'string' ? state.center : '');
   const center = centers.find((entry) => entry.id === selected) ??
     centers.find((entry) => /chambac/i.test(entry.data.zone + ' ' + entry.data.name)) ?? centers[0];
-  const coords = center ? { lat: Number(center.data.lat), lon: Number(center.data.lng) } : CHAMBACU;
+  const coords = center ? { lat: Number(center.data.lat), lon: Number(center.data.lng) } : null;
   const isAdmin = p.role === admin;
   const mayManage = allowed(permissions.acopio, p.role);
   const mayOrder = allowed(permissions.pedido_acopio, p.role) && (!isAdmin || view === 'all' || view === 'buyer');
   const manageCenter = Boolean(center && mayManage && (isAdmin || owns(center, p)));
   const products = rows.filter((entry) => entry.kind === 'producto_acopio' && entry.parent === center?.id);
+  const visibleProducts = products.filter(({data}) =>
+    [data.material,data.form].join(' ').toLocaleLowerCase().includes(materialQuery.trim().toLocaleLowerCase()));
+  if (sort === 'price') visibleProducts.sort((a,b)=> Number(a.data.price)-Number(b.data.price));
+  if (sort === 'stock') visibleProducts.sort((a,b)=> Number(b.data.availableKg ?? b.data.kg)-Number(a.data.availableKg ?? a.data.kg));
   const orders = rows.filter((entry) => entry.kind === 'pedido_acopio' && entry.data.center === center?.id);
   useEffect(() => {
     if (hash === '#alertas') document.getElementById('alertas')?.scrollIntoView();
@@ -66,6 +66,7 @@ export default function CollectionMarketPage() {
     setNotice('');
     try {
       await save(kind, parent, fields);
+      if (kind === 'pedido_acopio' && parent) setQuantities(old => ({ ...old, [parent]: '' }));
       if (kind === 'acopio') setNewCenter(fields);
       setNotice(success);
     } catch (err) {
@@ -98,15 +99,15 @@ export default function CollectionMarketPage() {
   const showManagement = mayManage && (!isAdmin || view === 'all' || view === 'center');
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 md:py-9">
+    <div className="market mx-auto max-w-[1380px] space-y-5 p-4 md:p-7">
       <PageHeader
-        eyebrow={demo ? 'Demostración · productos y pedidos ficticios' : 'Cartagena'}
+
         title="Mercado y acopio"
-        description="Encuentra dónde entregar plástico, consulta el material disponible y haz un pedido directamente al centro."
+        description={demo ? "Explora el catálogo y prueba un pedido con datos ficticios." : "Consulta existencias y haz pedidos al centro de acopio."}
         actions={
-          <div className="flex items-end gap-3">
+          <div className="flex w-full flex-wrap items-end gap-2">
             {isAdmin && (
-              <label className="text-xs font-medium text-tp-muted">
+              <label className="min-w-0 flex-1 text-xs font-medium text-tp-muted">
                 Vista del administrador
                 <select className={control} value={view} onChange={(event) => setView(event.target.value as View)}>
                   <option value="all">Vista completa</option>
@@ -116,7 +117,7 @@ export default function CollectionMarketPage() {
                 </select>
               </label>
             )}
-            <Button size="sm" disabled={loading} onClick={() => void reload()}>Actualizar pedidos</Button>
+            <Button className="min-h-11!" size="sm" disabled={loading} onClick={() => void reload()}>Actualizar</Button>
           </div>
         }
       />
@@ -129,26 +130,23 @@ export default function CollectionMarketPage() {
       {failure && <p role="alert" className="rounded-xl bg-tp-sand p-3">{failure}</p>}
       {notice && <p role="status" className="rounded-xl bg-tp-ice p-3">{notice}</p>}
 
-      <Card className="space-y-4 p-5 sm:p-6">
-        <div className="flex items-start gap-4">
-          <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-tp-ice text-tp-ocean">
+      {center && coords && <Card className="market-center">
+        <div className="flex items-start gap-3">
+          <div className="hidden size-11 shrink-0 place-items-center rounded-xl bg-tp-ice text-tp-ocean sm:grid">
             <Building2 className="h-6 w-6" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-2xl font-bold">{center?.data.name ?? 'Chambacú'}</h2>
+            <h2 className="text-lg font-bold">{center.data.name}</h2>
             <p className="mt-1 text-sm text-tp-muted">
-              {!center || (demo && center.data.zone === 'Chambacú') ? 'Ubicación de referencia en Chambacú, Cartagena' : center.data.zone}
+              {demo && center.data.zone === 'Chambacú' ? 'Ubicación de referencia en Chambacú, Cartagena' : center.data.zone}
             </p>
             {isPresentation && center?.data.name === 'Cartagena Amigable · Chambacú' && (
-              <p className="mt-2 text-sm text-tp-muted">
+              <details className="mt-2 text-sm text-tp-muted"><summary className="font-medium text-tp-ocean">Consultar dirección de la sede publicada</summary>
                 El mapa muestra el punto de la demostración. La{' '}
                 <a className="underline" href="https://centrodeacopiocartagena.co/" target="_blank" rel="noreferrer">sede publicada por el centro</a>
                 {' '}está en el Parque Industrial El Rodeo, calle 31 #103-47, bodega 4A, Turbaco.{' '}
                 <a className="font-semibold text-tp-ocean underline" href="https://www.google.com/maps/dir/?api=1&destination=Parque+Industrial+El+Rodeo+Calle+31+%23103-47+Bodega+4A+Turbaco+Bolivar+Colombia" target="_blank" rel="noreferrer">Ruta a la sede</a>
-              </p>
-            )}
-            {!center && !loading && (
-              <p className="mt-2 text-sm">Todavía no hay un centro registrado con inventario para hacer pedidos.</p>
+              </details>
             )}
           </div>
         </div>
@@ -161,50 +159,67 @@ export default function CollectionMarketPage() {
           </label>
         )}
         <div className="flex flex-wrap gap-2">
-          <ButtonLink to="/mapa" state={{ focusCollection: center?.id ?? 'chambacu-referencia' }} icon={<MapPin className="h-4 w-4" />}>
-            Ver en el mapa
+          <ButtonLink to="/mapa" state={{ focusCollection: center.id }} icon={<MapPin className="h-4 w-4" />}>
+            Ver mapa
           </ButtonLink>
           <a href={directionsTo(coords)} target="_blank" rel="noreferrer" className={buttonClasses('secondary', 'md')}>
             <Navigation className="h-4 w-4" />
-            {demo || !center ? 'Ver la referencia en Google Maps' : 'Cómo llegar con Google Maps'}
+            {demo ? 'Google Maps' : 'Cómo llegar'}
           </a>
         </div>
-      </Card>
+      </Card>}
+
+      <nav aria-label="Secciones del mercado" className="flex flex-wrap gap-x-6 gap-y-3 border-b border-tp-line pb-3 text-sm font-semibold text-tp-ocean">
+        {showCatalog && <a href="#material-acopio">Catálogo</a>}
+        {showOrders && (mayOrder || manageCenter) && <a href="#pedidos-acopio">Pedidos ({orders.length})</a>}
+        {ALERT_ROLES.includes(p.role) && <a href="#alertas">Alertas ({alerts.length})</a>}
+      </nav>
 
       {showCatalog && (
         <section aria-labelledby="material-acopio" className="space-y-3">
-          <h2 id="material-acopio" className="text-xl font-bold">Material disponible</h2>
+          <div className="market-toolbar">
+            <h2 id="material-acopio" className="text-xl font-bold">Material disponible</h2>
+            {products.length>1 && <div>
+              <input type="search" value={materialQuery} onChange={e=>setMaterialQuery(e.target.value)} placeholder="Buscar material…" aria-label="Buscar material"/>
+              <select aria-label="Orden del catálogo" value={sort} onChange={e=>setSort(e.target.value)}>
+                <option value="default">Orden original</option>
+                <option value="price">Menor precio</option>
+                <option value="stock">Mayor cantidad</option>
+              </select>
+            </div>}
+          </div>
+          {products.length>1 && !visibleProducts.length && <p role="status">Sin resultados. <button type="button" className="font-semibold text-tp-ocean" onClick={()=>setMaterialQuery('')}>Limpiar búsqueda</button></p>}
           {loading && !products.length && <p role="status">Cargando materiales…</p>}
-          {!loading && !products.length && !error && <p className="text-sm text-tp-muted">No hay material publicado para este centro.</p>}
+          {!loading && !products.length && !error && <p className="text-sm text-tp-muted">{center ? 'No hay material publicado para este centro.' : 'Todavía no hay centros de acopio registrados.'}</p>}
           {!loading && !center && !demo && !error && (
-            <Card className="space-y-3 p-4">
-              <h3 className="font-bold">Ejemplo de catálogo · datos ficticios</h3>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {EXAMPLE_CATALOG.map((item) => (
-                  <div key={item.label} className="rounded-lg bg-tp-bg p-3 text-sm">
-                    <p className="font-bold">{item.label}</p>
-                    <p>{formatKg(item.kg)} · {formatCop(item.price)}/kg</p>
-                  </div>
-                ))}
-              </div>
-            </Card>
+            <a className="example-entry" href="https://trazaplast-demo.web.app/mercado" target="_blank" rel="noopener noreferrer">
+              Ver un catálogo de ejemplo en la demo
+            </a>
           )}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {products.map((product) => {
+          <div className="market-products grid gap-4">
+            {(products.length > 1 ? visibleProducts : products).map((product) => {
               const available = Number(product.data.availableKg ?? product.data.kg);
+              const quantity = quantities[product.id] ?? '';
+              const estimated = Number(quantity) * Number(product.data.price);
               return (
-                <Card key={product.id} className="space-y-3 p-5">
-                  <Package className="h-5 w-5 text-tp-ocean" aria-hidden="true" />
+                <Card key={product.id} className="market-item space-y-3 p-5">
+                  <span className="float-right grid size-10 place-items-center rounded-xl bg-tp-ice text-tp-ocean"><Package size={20} aria-hidden="true" /></span>
                   <h3 className="text-lg font-bold">{product.data.material} · {product.data.form}</h3>
                   <p className="text-sm text-tp-muted">{formatKg(available)} disponibles</p>
-                  <p className="text-xl font-bold">{formatCop(Number(product.data.price))}<span className="text-xs font-medium text-tp-muted"> / kg</span></p>
+                  <p className="text-2xl font-bold tracking-tight">{formatCop(Number(product.data.price))}<span className="text-xs font-medium text-tp-muted"> / kg</span></p>
                   {mayOrder && available > 0 && (
-                    <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => submitForm(e, 'pedido_acopio', product.id, 'Enviamos el pedido al centro de acopio.')}>
+                    <form className="flex flex-wrap items-end gap-2 border-t border-tp-line pt-3" onSubmit={(e) => submitForm(e, 'pedido_acopio', product.id, 'Enviamos el pedido al centro de acopio.')}>
                       <label className="min-w-24 flex-1 text-xs">
                         Cantidad (kg)
-                        <input className={control} type="number" name="kg" min="0.001" max={available} step="0.001" required />
+                        <input className={control} type="number" inputMode="decimal" name="kg" min="0.001" max={available} step="0.001" required
+                          value={quantity} disabled={busy} placeholder="0"
+                          onChange={e => setQuantities({ ...quantities, [product.id]: e.target.value })} />
                       </label>
-                      <Button type="submit" variant="primary" size="sm" disabled={busy || Boolean(error)} icon={<ShoppingBag className="h-4 w-4" />}>Hacer pedido</Button>
+                      <Button type="submit" variant="primary" className="min-h-11!" size="sm" disabled={busy || Boolean(error)} icon={<ShoppingBag className="h-4 w-4" />}>Hacer pedido</Button>
+                      {quantity && <output className="w-full rounded-lg bg-tp-bg p-2 text-center text-sm font-semibold">
+                        {Number(quantity) > available ? 'Solo quedan ' + formatKg(available)
+                          : Number(quantity) > 0 ? 'Total ' + formatCop(estimated) : 'Indica una cantidad positiva'}
+                      </output>}
                     </form>
                   )}
                 </Card>
@@ -216,8 +231,9 @@ export default function CollectionMarketPage() {
 
       {showManagement && (
         <Card className="space-y-4 p-5">
+          {manageCenter && <h2 className="text-lg">Publicar existencias</h2>}
           {manageCenter ? (
-            <form className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(e) => submitForm(e, 'producto_acopio', center!.id, 'Material publicado en el mercado.')}>
+            <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5" onSubmit={(e) => submitForm(e, 'producto_acopio', center!.id, 'Material publicado en el mercado.')}>
               <label className="text-xs">Material<select className={control} name="material">{materials.map((item) => <option key={item}>{item}</option>)}</select></label>
               <label className="text-xs">Presentación<select className={control} name="form">{classification.form.map((item) => <option key={item}>{item}</option>)}</select></label>
               <label className="text-xs">Existencias (kg)<input className={control} name="kg" type="number" min="0.001" step="0.001" required /></label>
@@ -245,14 +261,14 @@ export default function CollectionMarketPage() {
           {orders.map((order: Entry) => {
             const response = last(rows, order.id, 'respuesta_acopio');
             return (
-              <Card key={order.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <Card key={order.id} className="market-order flex flex-wrap items-center justify-between gap-3 p-4">
                 <div>
                   <p className="text-xs text-tp-muted">
                     Pedido #{order.id.slice(0, 8)} · {new Date(order.at).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}
                   </p>
                   {order.data.company && <p className="text-sm">{order.data.company}</p>}
                   <p className="font-bold">{order.data.material} · {formatKg(Number(order.data.kg))}</p>
-                  <p className="text-sm text-tp-muted">{response?.data.decision ?? 'Pendiente de respuesta'} · {formatCop(Number(order.data.kg) * Number(order.data.price))}</p>
+                  <p className="text-sm text-tp-muted"><span className="order-state" data-status={response?.data.decision}>{response?.data.decision ?? 'Pendiente de respuesta'}</span> {formatCop(Number(order.data.kg) * Number(order.data.price))}</p>
                 </div>
                 {manageCenter && (view === 'all' || view === 'center') && !response && (
                   <div className="flex flex-wrap gap-2">
@@ -286,6 +302,6 @@ export default function CollectionMarketPage() {
           ))}
         </section>
       )}
-    </main>
+    </div>
   );
 }

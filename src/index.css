@@ -1,31 +1,35 @@
+@import "@fontsource-variable/inter/index.css";
 @import "tailwindcss";
+@import "./app/shell.css";
+@import "./app/experience.css";
+@import "./app/coastal.css";
 @import "maplibre-gl/dist/maplibre-gl.css";
 
 /*
  * Trazaplast — tokens de diseño (fuente: docs/UI_UX_DESIGN.md, inventario: docs/UI_CONTRACT.md).
- * Tipografía: Roboto 300 / 400 / 500 / 700 únicamente.
+ * Tipografía variable local para la interfaz.
  */
 @theme {
   /* Principales */
-  --color-tp-petrol: #14322f;
-  --color-tp-ocean: #397d9b;
+  --color-tp-petrol: #103a38;
+  --color-tp-ocean: #08746b;
   /* Secundarios */
   --color-tp-mist: #8fb8c5;
   --color-tp-sage: #b9cec3;
-  --color-tp-ice: #d9e8eb;
+  --color-tp-ice: #dff2ed;
   /* Acento */
   --color-tp-coral: #e58a56;
   /* Neutros */
-  --color-tp-bg: #f5f6f0;
+  --color-tp-bg: #f4f7f8;
   --color-tp-white: #ffffff;
   --color-tp-sand: #e8e5db;
-  --color-tp-line: #dde3e0;
-  --color-tp-muted: #64736f;
-  --color-tp-ink: #172b29;
+  --color-tp-line: #dfe6ea;
+  --color-tp-muted: #586b74;
+  --color-tp-ink: #162e34;
   /* Funcionales */
-  --color-tp-success: #36845b;
+  --color-tp-success: #197256;
   --color-tp-amber: #d99a38;
-  --color-tp-danger: #c65353;
+  --color-tp-danger: #b13741;
   --color-tp-info: #397d9b;
   --color-tp-inactive: #899590;
   /* Cartografía 3D estilo ReLoop_Cartagena_3D */
@@ -38,8 +42,8 @@
   --color-map-building-light: #c0d0cc;
   --color-map-building-dark: #778989;
 
-  --font-sans: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Inter Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
   --shadow-hud: 0 10px 30px -12px rgba(20, 50, 47, 0.16);
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
@@ -60,6 +64,8 @@
     font-family: var(--font-sans);
     font-weight: 400;
     scroll-behavior: smooth;
+    scroll-padding-block: calc(var(--size-topbar) + 1rem) 6rem;
+    font-variant-numeric: tabular-nums;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -81,6 +87,15 @@
     color: var(--color-tp-ink);
   }
 
+  button:not(:disabled), select, summary { cursor: pointer }
+  :is(input:not([type=checkbox]), select, textarea):focus-visible {
+    outline: 2px solid var(--color-tp-ocean);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 5px #08746b12;
+  }
+  @media(max-width:767px) {
+    :is(input, select, textarea):focus { font-size: 16px }
+  }
   ::selection {
     background: var(--color-tp-ice);
     color: var(--color-tp-petrol);
@@ -106,7 +121,7 @@
   font-feature-settings: "tnum" 1;
 }
 
-/* Títulos: Roboto Bold con tracking cerrado */
+/* Títulos: Inter Bold con tracking cerrado */
 @utility tp-title {
   font-family: var(--font-display);
   font-weight: 700;
@@ -130,6 +145,7 @@
   background-color: var(--color-tp-white);
   border: 1px solid var(--color-tp-line);
   border-radius: var(--radius-card);
+  box-shadow: 0 2px 4px #132f3805;
 }
 
 /* Dato estimado / simulado / sugerido por IA */
@@ -216,6 +232,32 @@
   }
 }
 
+.market { container-type: inline-size }
+.market-center { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between }
+.market-center > div:first-child { flex: 1 1 310px }
+.market-center > div:last-child { justify-content: flex-end }
+.market-center a { font-size: 13px }
+.market-products { grid-template-columns: repeat(auto-fit, minmax(min(100%, 304px), 1fr)) }
+.market-item:nth-child(3n + 2) > span { background: #e7efff; color: #345fbe }
+.market-item:nth-child(3n) > span { background: #fff0de; color: #ae6115 }
+.market nav a:hover { text-decoration: underline }
+.market nav:empty { display: none }
+.market :is(label, input, select) { min-width: 0 }
+.market input, .market select { border-color: #cad5da; color: var(--color-tp-ink) }
+.market .market-item label { min-width: 90px }
+.market > :is([role=status], [role=alert]) {
+  position: sticky;
+  top: calc(var(--size-topbar) + 6px);
+  z-index: 5;
+  box-shadow: 0 3px 12px #103a381a;
+}
+@container (max-width: 620px) {
+  .market-center > div:last-child { justify-content: start }
+  .market-center a { font-size: 12px; min-height: 42px; padding-inline: 10px }
+  .market-center, .market-item { padding: 16px }
+  .market nav { gap: 14px; font-size: 13px }
+}
+
 /* ---------- Mapa ---------- */
 
 .maplibregl-canvas {
@@ -233,17 +275,6 @@
 .maplibregl-marker button,
 .tp-map-pin {
   cursor: pointer !important;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .tp-route-reveal {
-    stroke-dasharray: 1;
-    animation: tp-route-reveal 760ms ease-in-out 280ms both;
-  }
-  @keyframes tp-route-reveal {
-    from { stroke-dashoffset: 1; }
-    to { stroke-dashoffset: 0; }
-  }
 }
 
 .tp-map-pin-pill {

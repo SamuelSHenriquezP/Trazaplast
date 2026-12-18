@@ -133,11 +133,10 @@ export function PassportPage() {
   };
 
   return (
-    <motion.div {...pageTransition} className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
+    <motion.div {...pageTransition} className="passport mx-auto max-w-[1380px] space-y-5 p-4 md:p-7">
       <PageHeader
-        eyebrow="Trazabilidad pública verificable"
-        title="Pasaporte Digital QR"
-        description="Consulta pública de un lote mediante código único o escaneo QR. Filtra estrictamente datos personales, ubicaciones privadas y documentos restringidos."
+        title="Pasaporte digital"
+        description="Consulta el recorrido y los pesos de un lote con su código o identificador público."
         actions={
           <ButtonLink
             to="/lotes"
@@ -145,12 +144,12 @@ export function PassportPage() {
             size="sm"
             icon={<ArrowRight className="h-4 w-4" />}
           >
-            Gestionar Lotes
+            Gestionar lotes
           </ButtonLink>
         }
       />
 
-      <Card className="flex flex-wrap items-center justify-between gap-3">
+      <Card className="passport-query flex flex-wrap items-center justify-between gap-3">
         <form onSubmit={handleLookup} className="flex flex-1 flex-wrap items-center gap-2">
           <div className="flex min-h-11 flex-1 items-center gap-2 rounded-xl border border-tp-line bg-tp-white px-3">
             <Search className="h-4 w-4 text-tp-muted" />
@@ -158,8 +157,8 @@ export function PassportPage() {
               type="text"
               value={lookupInput}
               onChange={(e) => setLookupInput(e.target.value)}
-              placeholder="Ingresa código (ej. TP-00021) o token público..."
-              className="w-full bg-transparent text-sm text-tp-ink placeholder:text-tp-muted focus:outline-none"
+              aria-label="Código de lote o identificador público" placeholder="Código de lote o token…"
+              className="w-full bg-transparent text-sm text-tp-ink placeholder:text-tp-muted"
             />
           </div>
           <Button type="submit" variant="primary" size="sm">
@@ -196,9 +195,9 @@ export function PassportPage() {
           }
         />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="passport-layout">
           <div className="space-y-5">
-            <Card tone={passport.verifiedWeightKg ? 'verified' : 'default'} className="space-y-4">
+            <Card className="passport-record space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -213,7 +212,8 @@ export function PassportPage() {
                     {passport.isDemo && <TruthBadge kind="demo" />}
                   </div>
                   <h2 className="mt-2 text-xl font-bold text-tp-ink">
-                    {passport.verifiedMaterial ?? passport.declaredMaterial} · {passport.color}
+                    {passport.verifiedMaterial ?? passport.declaredMaterial}
+                    {passport.color && !(passport.verifiedMaterial ?? passport.declaredMaterial).toLowerCase().includes(passport.color.toLowerCase()) && ' · ' + passport.color}
                   </h2>
                   <p className="text-xs text-tp-muted">
                     Sector público:{' '}
@@ -247,7 +247,7 @@ export function PassportPage() {
                   )}
               </div>
 
-              <div className="grid gap-3 rounded-xl border border-tp-line bg-tp-white/95 p-3.5 text-xs sm:grid-cols-3">
+              <div className="passport-weights">
                 <div>
                   <p className="text-tp-muted">Peso declarado</p>
                   <p className="tp-num mt-0.5 text-base font-bold text-tp-ink">
@@ -271,15 +271,16 @@ export function PassportPage() {
               </div>
 
               <div className="space-y-3 pt-1">
-                <h3 className="text-sm font-bold text-tp-ink">Línea de tiempo (6 hitos)</h3>
-                <ol className="space-y-2.5">
+                <h3 className="flex flex-wrap items-center justify-between gap-2 text-lg">Recorrido del lote <span className="text-xs font-medium text-tp-ocean">{passport.milestones.filter(m=>m.completed).length} de {passport.milestones.length} etapas</span></h3>
+                <div className="passport-progress" aria-hidden="true">{passport.milestones.map(m=><span key={m.key} data-complete={m.completed}/>)}</div>
+                <ol className="passport-steps">
                   {passport.milestones.map((m) => (
                     <li
                       key={m.key}
                       className={`flex items-start gap-3 rounded-xl border p-3 text-xs ${
                         m.completed
                           ? 'border-tp-line bg-tp-white'
-                          : 'border-dashed border-tp-line bg-tp-bg/50 opacity-80'
+                          : 'border-dashed border-tp-line bg-tp-bg/50'
                       }`}
                     >
                       {m.completed ? (
@@ -309,7 +310,7 @@ export function PassportPage() {
           </div>
 
           <div className="space-y-4">
-            <Card className="flex flex-col items-center space-y-3 text-center">
+            <Card className="passport-code flex flex-col items-center space-y-3 text-center">
               <div className="flex items-center gap-1.5 text-xs font-bold text-tp-petrol">
                 <QrCode className="h-4 w-4" />
                 Código QR público
@@ -332,9 +333,10 @@ export function PassportPage() {
                 size="sm"
                 variant="secondary"
                 className="w-full"
-                onClick={() => {
+                onClick={async () => {
                   const link = buildPublicPassportUrl(passport.publicToken);
-                  void navigator.clipboard?.writeText(link);
+                  try { await navigator.clipboard.writeText(link); }
+                  catch { notify({tone:'info',title:'Copia el enlace manualmente',description:link}); return; }
                   notify({ tone: 'info', title: 'Enlace público copiado', description: link });
                 }}
               >
